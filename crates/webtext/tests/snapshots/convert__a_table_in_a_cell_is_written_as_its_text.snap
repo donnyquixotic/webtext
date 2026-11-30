@@ -1,0 +1,11 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"table_nested\", Content::Main)?"
+---
+title: Some("Nested")
+content: Some(Main)
+warnings: [ComplexTable]
+
+| Type | Fields |
+| --- | --- |
+| Point | x  y  f64  f64 |

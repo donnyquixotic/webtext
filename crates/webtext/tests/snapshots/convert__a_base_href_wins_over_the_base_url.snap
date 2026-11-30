@@ -1,0 +1,9 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot_at(\"base_href\", Content::Main, base)?"
+---
+title: Some("Base")
+content: Some(Main)
+warnings: []
+
+[Install](https://docs.example.org/v2/install.html) and ![Architecture](https://docs.example.org/v2/img/arch.svg)

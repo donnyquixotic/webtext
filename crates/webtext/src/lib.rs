@@ -3,10 +3,15 @@
 //! Conversion is pure: it reads the document it is given and nothing else,
 //! so it never touches the network or the disk.
 
+mod code;
 mod decode;
 mod html;
+mod links;
+mod table;
 
 use std::fmt;
+
+pub use url::Url;
 
 /// One document to convert, as bytes with what is known about them.
 #[derive(Clone, Copy, Debug)]
@@ -16,6 +21,10 @@ pub struct Input<'a> {
     /// A `Content-Type` value such as `text/html; charset=utf-8`; without
     /// one the document is HTML.
     pub media_type: Option<&'a str>,
+    /// The URL the document came from, which its relative links resolve
+    /// against unless it declares a `<base href>`; without one they stay as
+    /// written.
+    pub base_url: Option<&'a Url>,
 }
 
 /// How a document is converted.
@@ -72,6 +81,10 @@ pub enum Warning {
     /// The page marks no main content, so the body without its navigation
     /// was taken instead.
     MainNotMarked,
+    /// A table had a cell spanning rows or columns, written once with the
+    /// positions it spans left empty, or a table inside a cell, written as
+    /// its text.
+    ComplexTable,
     /// The page runs scripts and has little text: it may be built by
     /// JavaScript, which conversion does not run.
     PossibleJsShell,
@@ -84,6 +97,7 @@ impl Warning {
         match self {
             Self::EncodingLoss => "encoding_loss",
             Self::MainNotMarked => "main_not_marked",
+            Self::ComplexTable => "complex_table",
             Self::PossibleJsShell => "possible_js_shell",
         }
     }
@@ -109,10 +123,15 @@ pub enum ConvertError {
 /// Converts a document to Markdown.
 ///
 /// ```
-/// let input = webtext::Input { bytes: b"<h1>Title</h1><p>Some <em>text</em>.</p>", media_type: None };
+/// let base = webtext::Url::parse("https://example.com/guide/")?;
+/// let input = webtext::Input {
+///     bytes: b"<h1>Title</h1><p>Read <a href=\"install\">this</a>.</p>",
+///     media_type: None,
+///     base_url: Some(&base),
+/// };
 /// let document = webtext::convert(&input, &webtext::Options::default())?;
-/// assert_eq!(document.body, "# Title\n\nSome *text*.");
-/// # Ok::<(), webtext::ConvertError>(())
+/// assert_eq!(document.body, "# Title\n\nRead [this](https://example.com/guide/install).");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Errors
@@ -135,7 +154,7 @@ pub fn convert(input: &Input<'_>, options: &Options) -> Result<Document, Convert
             warnings,
         });
     }
-    let page = html::convert(&decoded.text, options.content)?;
+    let page = html::convert(&decoded.text, options.content, input.base_url)?;
     warnings.extend(page.warnings);
     Ok(Document {
         title: page.title,

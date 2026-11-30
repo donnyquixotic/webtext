@@ -12,6 +12,7 @@ publish.workspace = true
 encoding_rs.workspace = true
 htmd.workspace = true
 thiserror.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

@@ -2,11 +2,17 @@
 //! converter is configured to write it.
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use htmd::HtmlToMarkdown;
+use htmd::element_handler::{Element, Handlers};
 use htmd::node::Node;
-use htmd::options::Options;
+use url::Url;
 
+use crate::code::code_block;
+use crate::links::{self, Links};
+use crate::table::Tables;
 use crate::{Content, Warning};
 
 /// Elements whose content is code, styling or embedded documents for the
@@ -30,8 +36,9 @@ pub(crate) struct Page {
     pub(crate) warnings: Vec<Warning>,
 }
 
-/// Converts the part of an HTML page that `content` selects.
-pub(crate) fn convert(html: &str, content: Content) -> io::Result<Page> {
+/// Converts the part of an HTML page that `content` selects, with links
+/// resolved against `base_url`.
+pub(crate) fn convert(html: &str, content: Content, base_url: Option<&Url>) -> io::Result<Page> {
     let tree = HtmlToMarkdown::new().html_to_tree(html)?;
     let root = tree.root();
     // html5ever always builds a `body`; the root only satisfies the type.
@@ -42,14 +49,29 @@ pub(crate) fn convert(html: &str, content: Content) -> io::Result<Page> {
         Content::Full => (body, &[][..], Vec::new()),
         Content::Main => select_main(&body),
     };
+    let complex_table = Arc::new(AtomicBool::new(false));
     let converter = HtmlToMarkdown::builder()
-        .options(Options {
-            bare_pre_as_code_block: true,
-            ..Options::default()
-        })
         .skip_tags([&NEVER_TEXT[..], outside].concat())
+        .add_handler(
+            vec!["a", "img"],
+            Links {
+                base: links::base(&root, base_url),
+            },
+        )
+        .add_handler(vec!["pre"], |_: &dyn Handlers, pre: &Element| {
+            Some(code_block(pre.node).into())
+        })
+        .add_handler(
+            vec!["table"],
+            Tables {
+                complex: Arc::clone(&complex_table),
+            },
+        )
         .build();
     let markdown = converter.convert(&selected)?;
+    if complex_table.load(Ordering::Relaxed) {
+        warnings.push(Warning::ComplexTable);
+    }
     if root.find(|node| is(node, "script")).is_some() && markdown.chars().count() < JS_SHELL_CHARS {
         warnings.push(Warning::PossibleJsShell);
     }
@@ -116,4 +138,9 @@ fn is_text(node: &Node<'_>) -> bool {
 
 pub(crate) fn is(node: &Node<'_>, tag: &str) -> bool {
     node.tag_name() == Some(tag)
+}
+
+/// A node's children, borrowed from the tree rather than from the node.
+pub(crate) fn children<'a>(node: &Node<'a>) -> impl Iterator<Item = Node<'a>> {
+    std::iter::successors(node.first_child(), Node::next_sibling)
 }

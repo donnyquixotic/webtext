@@ -15,7 +15,11 @@ fn convert(args: &[&str], input: &[u8]) -> io::Result<Output> {
         .stderr(Stdio::piped())
         .spawn()?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(input)?;
+        // A command that refuses its arguments exits without reading.
+        match stdin.write_all(input) {
+            Err(error) if error.kind() != io::ErrorKind::BrokenPipe => return Err(error),
+            _ => {}
+        }
     }
     child.wait_with_output()
 }
@@ -80,5 +84,32 @@ fn an_unsupported_media_type_exits_5() -> TestResult {
         text(output.stderr)?,
         "webtext: unsupported media type: image/png\n"
     );
+    Ok(())
+}
+
+#[test]
+fn relative_links_resolve_against_the_base_url() -> TestResult {
+    let output = convert(
+        &[
+            "--base-url",
+            "https://example.com/docs/",
+            "--content",
+            "full",
+        ],
+        b"<p><a href=\"install\">Install</a></p>",
+    )?;
+    assert!(output.status.success());
+    assert_eq!(
+        text(output.stdout)?,
+        "[Install](https://example.com/docs/install)\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_base_url_that_is_not_absolute_exits_2() -> TestResult {
+    let output = convert(&["--base-url", "docs/"], b"<p>Text</p>")?;
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(text(output.stdout)?, "");
     Ok(())
 }

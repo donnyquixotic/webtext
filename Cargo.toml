@@ -17,6 +17,8 @@ webtext = { path = "crates/webtext" }
 htmd = "0.7.0"
 # Character sets: the WHATWG encoding tables a browser decodes a page with.
 encoding_rs = "0.8.44"
+# Resolving links and images against the page's base URL.
+url = "2.5.9"
 # Typed errors in the library.
 thiserror = "2.0.17"
 # Typed command-line parsing.
