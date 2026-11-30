@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use webtext::{ConvertError, Document, Input, Options, Url};
+use webtext::{ConvertError, Document, Input, Options, Url, Warning};
 
 /// Standard input could not be read.
 const EXIT_INVALID_INPUT: u8 = 2;
@@ -36,6 +36,10 @@ enum Command {
         /// Which part of an HTML page to convert.
         #[arg(long, value_enum, default_value_t = ContentArg::Main)]
         content: ContentArg,
+        /// The most bytes of Markdown to write; a longer document is cut at a
+        /// paragraph.
+        #[arg(long, value_name = "N", default_value_t = Options::default().max_output_bytes)]
+        max_bytes: usize,
     },
 }
 
@@ -90,11 +94,14 @@ fn main() -> ExitCode {
             base_url,
             media_type,
             content,
+            max_bytes,
         } => convert(
             base_url.as_ref(),
             media_type.as_deref(),
             Options {
                 content: content.into(),
+                // The newline that ends a document counts toward the limit.
+                max_output_bytes: max_bytes.saturating_sub(1),
             },
         ),
     };
@@ -127,13 +134,21 @@ fn convert(
     write(&document)
 }
 
-/// Writes the body to standard output and each warning to standard error.
+/// Writes the body, if any, as lines on standard output and each warning on
+/// standard error.
 fn write(document: &Document) -> Result<(), Failure> {
-    writeln!(io::stdout().lock(), "{}", document.body).map_err(Failure::Output)?;
+    if !document.body.is_empty() {
+        writeln!(io::stdout().lock(), "{}", document.body).map_err(Failure::Output)?;
+    }
     let mut stderr = io::stderr().lock();
     for warning in &document.warnings {
+        let detail = if *warning == Warning::OutputTruncated {
+            format!(" ({} bytes left out)", document.omitted_bytes)
+        } else {
+            String::new()
+        };
         // A warning that cannot be shown does not undo the document written.
-        let _ = writeln!(stderr, "webtext: warning: {warning}");
+        let _ = writeln!(stderr, "webtext: warning: {warning}{detail}");
     }
     Ok(())
 }

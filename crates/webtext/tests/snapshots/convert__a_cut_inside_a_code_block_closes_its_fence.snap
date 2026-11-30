@@ -1,0 +1,15 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot_within(\"long_code\", 70)?"
+---
+omitted_bytes: 101
+title: Some("Listing")
+content: Some(Main)
+warnings: [OutputTruncated]
+
+```sh
+cargo install webtext
+webtext --version
+
+
+```
