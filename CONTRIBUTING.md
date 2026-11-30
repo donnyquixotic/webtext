@@ -1,0 +1,28 @@
+# Contributing
+
+[AGENTS.md](AGENTS.md) holds the layout, the commands and the style conventions; this file holds the setup, the gates and the review tiers.
+
+## Setup
+
+1. Install [rustup](https://rustup.rs). The pinned toolchain in `rust-toolchain.toml` installs itself on the first `cargo` call.
+2. Install the gate tools:
+
+   ```sh
+   cargo install --locked cargo-nextest cargo-deny cargo-machete typos-cli taplo-cli cargo-insta
+   ```
+
+## Gates
+
+A behavior change passes `ci/gates.sh` locally before its pull request opens. A pull request runs the format, lint, test and documentation gates on Linux and Windows, and the dependency, spelling and TOML gates on Linux. A weekly run and `gh workflow run ci.yml --ref <branch>` add macOS.
+
+## Review tiers
+
+| Tier | Covers | Required before merge |
+| --- | --- | --- |
+| A, independent review | Fetching: which addresses may be reached, redirects, TLS, size and time limits. What reaches the terminal unescaped. Starting and stopping a browser process. The release workflow. Dependency changes on those paths | Tests, green CI with a macOS run, and one independent review in a fresh context by a reviewer who did not write the change |
+| B, self-review | Every other behavior change | Tests, green CI, and the author's self-review against AGENTS.md |
+| C, CI only | Documentation and chores | Green CI |
+
+Classify by changed behavior, not by directory. A blocking finding states a plausible failure in normal use, a security hole within the documented limits, or a mechanism the change adds beyond the documented behavior. A request for more rigor than the documented behavior needs is a suggestion, never a block. An independent review takes at most two rounds.
+
+Review the diff from fixed base and head commits, and merge with `gh pr merge --squash --match-head-commit <reviewed-head>`.

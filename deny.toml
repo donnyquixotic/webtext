@@ -1,0 +1,35 @@
+# Dependency policy: licenses, advisories and sources. Run `cargo deny check`.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# Extended only when a dependency actually needs it: ISC is ego-tree, the tree
+# the converter builds.
+allow = ["Apache-2.0", "ISC", "MIT", "Unicode-3.0"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+# The conversion library stays pure Rust, and fetching links no system
+# library: these never enter the tree.
+deny = [
+  { crate = "openssl-sys" },
+  { crate = "native-tls" },
+  { crate = "curl-sys" },
+  { crate = "libz-sys" },
+  { crate = "aws-lc-sys" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
