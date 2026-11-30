@@ -16,7 +16,13 @@ fn convert(
         media_type,
         base_url: None,
     };
-    webtext::convert(&input, &Options { content })
+    webtext::convert(
+        &input,
+        &Options {
+            content,
+            ..Options::default()
+        },
+    )
 }
 
 /// A document as a snapshot: what a caller learns about it, then its body.
@@ -29,6 +35,27 @@ fn render(document: &Document) -> String {
 
 fn snapshot(name: &str, content: Content) -> Result<String, Box<dyn Error>> {
     snapshot_at(name, content, None)
+}
+
+/// A fixture converted with its body cut to `max_output_bytes`.
+fn snapshot_within(name: &str, max_output_bytes: usize) -> Result<String, Box<dyn Error>> {
+    let path = format!("{}/tests/fixtures/{name}.html", env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(path)?;
+    let input = Input {
+        bytes: &bytes,
+        media_type: None,
+        base_url: None,
+    };
+    let options = Options {
+        max_output_bytes,
+        ..Options::default()
+    };
+    let document = webtext::convert(&input, &options)?;
+    Ok(format!(
+        "omitted_bytes: {}\n{}",
+        document.omitted_bytes,
+        render(&document)
+    ))
 }
 
 /// A fixture converted as if fetched from `base_url`.
@@ -45,7 +72,13 @@ fn snapshot_at(
         media_type: None,
         base_url: base_url.as_ref(),
     };
-    Ok(render(&webtext::convert(&input, &Options { content })?))
+    Ok(render(&webtext::convert(
+        &input,
+        &Options {
+            content,
+            ..Options::default()
+        },
+    )?))
 }
 
 #[test]
@@ -153,6 +186,77 @@ fn a_base_href_wins_over_the_base_url() -> TestResult {
 }
 
 #[test]
+fn blank_lines_collapse_outside_code_blocks_only() -> TestResult {
+    insta::assert_snapshot!(snapshot("blank_lines", Content::Main)?);
+    Ok(())
+}
+
+#[test]
+fn a_cut_outside_a_code_block_falls_at_a_blank_line() -> TestResult {
+    insta::assert_snapshot!(snapshot_within("long_page", 130)?);
+    Ok(())
+}
+
+#[test]
+fn a_cut_inside_a_code_block_closes_its_fence() -> TestResult {
+    insta::assert_snapshot!(snapshot_within("long_code", 70)?);
+    Ok(())
+}
+
+fn passthrough(text: &[u8], max_output_bytes: usize) -> Result<Document, ConvertError> {
+    let input = Input {
+        bytes: text,
+        media_type: Some("text/markdown"),
+        base_url: None,
+    };
+    let options = Options {
+        max_output_bytes,
+        ..Options::default()
+    };
+    webtext::convert(&input, &options)
+}
+
+#[test]
+fn without_a_blank_line_that_fits_the_cut_falls_at_a_line_break() -> TestResult {
+    let document = passthrough(b"first line\nsecond line\nthird line", 25)?;
+    assert_eq!(document.body, "first line\nsecond line");
+    assert_eq!(document.omitted_bytes, 11);
+    assert_eq!(document.warnings, [Warning::OutputTruncated]);
+    Ok(())
+}
+
+#[test]
+fn without_a_line_break_that_fits_the_cut_falls_at_a_character() -> TestResult {
+    let document = passthrough("one long line of résumés".as_bytes(), 18)?;
+    assert_eq!(document.body, "one long line of r");
+    let document = passthrough("one long line of résumés".as_bytes(), 19)?;
+    assert_eq!(document.body, "one long line of r");
+    Ok(())
+}
+
+/// Colour, title and erase sequences, BEL, DEL, a C1 CSI and a string
+/// terminator, raw and as character references, in prose, code and plain
+/// text.
+#[test]
+fn control_characters_and_escape_sequences_are_removed() -> TestResult {
+    let html = b"<p>a\x1b[31mred\x1b[0m \x1b]0;title\x07b\x07c\x7fd\xc2\x9b2Je &#27;[1mf</p>";
+    let document = convert(html, None, Content::Full)?;
+    // In prose the converter escapes what followed each ESC, so only the
+    // control characters go.
+    assert_eq!(document.body, "a[31mred[0m ]0;titlebcde [1mf");
+    let references = b"<p>A&#27;[31mB&#27;[0mC</p>";
+    assert_eq!(convert(references, None, Content::Full)?.body, "A[31mB[0mC");
+    let code = b"<pre>a\x1b[31mb&#27;[0mc</pre>";
+    assert_eq!(convert(code, None, Content::Full)?.body, "```\nabc\n```");
+    let terminator = convert(b"A\x1b\\B", Some("text/plain"), Content::Full)?;
+    assert_eq!(terminator.body, "AB");
+    let text = b"tab\there\r\nwindows\rmac\x1b[2Jend";
+    let document = convert(text, Some("text/plain"), Content::Full)?;
+    assert_eq!(document.body, "tab\there\nwindows\nmacend");
+    Ok(())
+}
+
+#[test]
 fn main_content_inside_never_text_elements_is_not_selected() -> TestResult {
     let html = b"<object><main>Fallback</main></object><main><p>The story.</p></main>";
     let document = convert(html, None, Content::Main)?;
@@ -201,12 +305,58 @@ fn row_spans_stop_at_their_row_group() -> TestResult {
 }
 
 #[test]
+fn a_cut_never_leaves_a_fence_open() -> TestResult {
+    let html = b"<pre>abcdefghijk</pre>";
+    let input = Input {
+        bytes: html,
+        media_type: None,
+        base_url: None,
+    };
+    let options = Options {
+        max_output_bytes: 5,
+        ..Options::default()
+    };
+    assert_eq!(webtext::convert(&input, &options)?.body, "");
+
+    let quoted = passthrough(b"> ```\n> one\n> two\n> ```", 17)?;
+    assert_eq!(quoted.body, "> ```\n> one\n> ```");
+    Ok(())
+}
+
+#[test]
 fn a_linked_card_is_one_link() -> TestResult {
     let html = b"<a href=\"/docs\"><h2>Install</h2><p>Get started.</p></a>";
     assert_eq!(
         convert(html, None, Content::Full)?.body,
         "[Install Get started.](/docs)"
     );
+    Ok(())
+}
+
+#[test]
+fn a_code_block_in_a_list_item_keeps_its_blank_lines() -> TestResult {
+    let html = b"<ul><li><pre>aaa\n\n\nbbb</pre></li></ul><ol><li><pre>x\n\n\ny</pre></li></ol>";
+    assert_eq!(
+        convert(html, None, Content::Full)?.body,
+        "*   ```\n    aaa\n\n\n    bbb\n    ```\n\n1.  ```\n    x\n\n\n    y\n    ```"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_cut_in_a_list_item_closes_its_fence() -> TestResult {
+    let input = Input {
+        bytes: b"<ul><li><pre>aaa\nbbb\nccc\nddd</pre></li></ul>",
+        media_type: None,
+        base_url: None,
+    };
+    let options = Options {
+        max_output_bytes: 24,
+        ..Options::default()
+    };
+    let document = webtext::convert(&input, &options)?;
+    assert_eq!(document.body, "*   ```\n    aaa\n    ```");
+    assert!(document.body.len() <= 24);
     Ok(())
 }
 

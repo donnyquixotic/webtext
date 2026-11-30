@@ -1,0 +1,20 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"blank_lines\", Content::Main)?"
+---
+title: Some("Spacing")
+content: Some(Main)
+warnings: []
+
+One.
+
+Two.
+
+```
+def first():
+    pass
+
+
+def second():
+    pass
+```

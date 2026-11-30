@@ -113,3 +113,26 @@ fn a_base_url_that_is_not_absolute_exits_2() -> TestResult {
     assert_eq!(text(output.stdout)?, "");
     Ok(())
 }
+
+#[test]
+fn a_cut_document_is_partial_with_a_warning() -> TestResult {
+    let page = b"<p>First paragraph.</p><p>Second paragraph.</p>";
+    let output = convert(&["--content", "full", "--max-bytes", "20"], page)?;
+    assert!(output.status.success());
+    assert_eq!(text(output.stdout)?, "First paragraph.\n");
+    assert_eq!(
+        text(output.stderr)?,
+        "webtext: warning: output_truncated (19 bytes left out)\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn standard_output_stays_within_max_bytes() -> TestResult {
+    let output = convert(&["--content", "full", "--max-bytes", "3"], b"<p>abcdef</p>")?;
+    assert!(output.status.success());
+    assert_eq!(text(output.stdout)?, "ab\n");
+    let output = convert(&["--content", "full", "--max-bytes", "0"], b"<p>abcdef</p>")?;
+    assert_eq!(text(output.stdout)?, "");
+    Ok(())
+}

@@ -1,0 +1,14 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot_within(\"long_page\", 130)?"
+---
+omitted_bytes: 163
+title: Some("Long page")
+content: Some(Main)
+warnings: [OutputTruncated]
+
+# Setup
+
+The first paragraph explains what the tool does and why.
+
+The second paragraph says what to install first.

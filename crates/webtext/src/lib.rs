@@ -7,6 +7,7 @@ mod code;
 mod decode;
 mod html;
 mod links;
+mod output;
 mod table;
 
 use std::fmt;
@@ -28,10 +29,23 @@ pub struct Input<'a> {
 }
 
 /// How a document is converted.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct Options {
     /// Which part of an HTML page becomes the document.
     pub content: Content,
+    /// The most bytes of Markdown the document's body may hold; a longer
+    /// one is cut at a paragraph and reported partial.
+    pub max_output_bytes: usize,
+}
+
+impl Default for Options {
+    /// The main content, in at most 256 KiB.
+    fn default() -> Self {
+        Self {
+            content: Content::Main,
+            max_output_bytes: 256 * 1024,
+        }
+    }
 }
 
 /// Which part of an HTML page becomes the document.
@@ -59,6 +73,9 @@ pub struct Document {
     pub representation: Representation,
     /// What the reader should know was lost or guessed, in the order found.
     pub warnings: Vec<Warning>,
+    /// How many bytes of the body were cut to stay within
+    /// [`Options::max_output_bytes`].
+    pub omitted_bytes: usize,
 }
 
 /// What a document's body was made from.
@@ -85,6 +102,8 @@ pub enum Warning {
     /// positions it spans left empty, or a table inside a cell, written as
     /// its text.
     ComplexTable,
+    /// The body was cut to stay within [`Options::max_output_bytes`].
+    OutputTruncated,
     /// The page runs scripts and has little text: it may be built by
     /// JavaScript, which conversion does not run.
     PossibleJsShell,
@@ -98,6 +117,7 @@ impl Warning {
             Self::EncodingLoss => "encoding_loss",
             Self::MainNotMarked => "main_not_marked",
             Self::ComplexTable => "complex_table",
+            Self::OutputTruncated => "output_truncated",
             Self::PossibleJsShell => "possible_js_shell",
         }
     }
@@ -145,22 +165,24 @@ pub fn convert(input: &Input<'_>, options: &Options) -> Result<Document, Convert
     if decoded.lossy {
         warnings.push(Warning::EncodingLoss);
     }
-    if decoded.representation != Representation::ConvertedHtml {
-        return Ok(Document {
-            title: None,
-            body: decoded.text.into_owned(),
-            content: None,
-            representation: decoded.representation,
-            warnings,
-        });
+    let (title, body, content) = if decoded.representation == Representation::ConvertedHtml {
+        let page = html::convert(&decoded.text, options.content, input.base_url)?;
+        warnings.extend(page.warnings);
+        (page.title, page.body, Some(options.content))
+    } else {
+        (None, decoded.text.into_owned(), None)
+    };
+    let body = output::collapse_blank_lines(&output::strip_controls(&body));
+    let (body, omitted_bytes) = output::bound(body, options.max_output_bytes);
+    if omitted_bytes > 0 {
+        warnings.push(Warning::OutputTruncated);
     }
-    let page = html::convert(&decoded.text, options.content, input.base_url)?;
-    warnings.extend(page.warnings);
     Ok(Document {
-        title: page.title,
-        body: page.body,
-        content: Some(options.content),
-        representation: Representation::ConvertedHtml,
+        title,
+        body,
+        content,
+        representation: decoded.representation,
         warnings,
+        omitted_bytes,
     })
 }
