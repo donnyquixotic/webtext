@@ -237,6 +237,32 @@ fn a_status_outside_2xx_is_an_error_without_its_body() -> TestResult {
 }
 
 #[test]
+fn the_body_of_an_error_status_is_not_read() -> TestResult {
+    let server = Server::start(|_, stream| {
+        // Headers that promise a body which never comes.
+        write!(
+            stream,
+            "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 100\r\n\r\n"
+        )?;
+        stream.flush()?;
+        thread::sleep(Duration::from_secs(5));
+        Ok(())
+    })?;
+    let limits = Limits {
+        timeout: Duration::from_secs(3),
+        allow_private: true,
+    };
+    let started = Instant::now();
+    let error = webtext::fetch(&server.url("/unavailable"), &limits).unwrap_err();
+    assert!(
+        matches!(error, FetchError::Http { status: 503, .. }),
+        "{error}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+    Ok(())
+}
+
+#[test]
 fn markdown_is_passed_through() -> TestResult {
     let server = Server::start(|_, stream| {
         respond(
