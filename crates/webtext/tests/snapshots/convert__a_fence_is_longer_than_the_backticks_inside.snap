@@ -1,0 +1,16 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"code_backticks\", Content::Main)?"
+---
+title: Some("Fences")
+content: Some(Main)
+warnings: []
+
+A Markdown sample that itself holds fences:
+
+`````
+```rust
+let x = 1;
+```
+````
+`````

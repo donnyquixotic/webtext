@@ -1,0 +1,14 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"table_simple\", Content::Main)?"
+---
+title: Some("Options")
+content: Some(Main)
+warnings: []
+
+Command options
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--max-bytes` | 262144 | Output limit, in [bytes](/units) |
+| `--content` | main | main \| full |

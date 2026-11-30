@@ -1,0 +1,13 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"table_spanning\", Content::Main)?"
+---
+title: Some("Support")
+content: Some(Main)
+warnings: [ComplexTable]
+
+| Platform | Arch | Status |
+| --- | --- | --- |
+| Linux | x86\_64 | Tier 1 |
+|  | aarch64 | Tier 1 |
+| Windows | x86\_64, Tier 1 |  |

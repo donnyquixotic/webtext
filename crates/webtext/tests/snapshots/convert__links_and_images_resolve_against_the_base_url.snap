@@ -1,0 +1,11 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot_at(\"links\", Content::Main, base)?"
+---
+title: Some("Links")
+content: Some(Main)
+warnings: []
+
+[Relative](https://docs.example.org/guide/install.html), [rooted](https://docs.example.org/api/), [a fragment](#usage), [absolute](https://other.example/x), [mail](mailto:team@example.org), a script, ftp, [parentheses](https://docs.example.org/guide/wiki/Rust_\(language\)) and no target.
+
+![The pipeline](https://docs.example.org/guide/diagram.png) Inline image

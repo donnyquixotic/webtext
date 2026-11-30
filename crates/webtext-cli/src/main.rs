@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use webtext::{ConvertError, Document, Input, Options};
+use webtext::{ConvertError, Document, Input, Options, Url};
 
 /// Standard input could not be read.
 const EXIT_INVALID_INPUT: u8 = 2;
@@ -25,6 +25,10 @@ struct Cli {
 enum Command {
     /// Convert the document on standard input to Markdown on standard output.
     Convert {
+        /// The URL the document came from, which its relative links resolve
+        /// against.
+        #[arg(long, value_name = "URL")]
+        base_url: Option<Url>,
         /// The document's `Content-Type`, such as `text/html; charset=utf-8`;
         /// without it the document is HTML.
         #[arg(long, value_name = "TYPE")]
@@ -83,9 +87,11 @@ fn main() -> ExitCode {
     let Cli { command } = Cli::parse();
     let outcome = match command {
         Command::Convert {
+            base_url,
             media_type,
             content,
         } => convert(
+            base_url.as_ref(),
             media_type.as_deref(),
             Options {
                 content: content.into(),
@@ -102,7 +108,11 @@ fn main() -> ExitCode {
     }
 }
 
-fn convert(media_type: Option<&str>, options: Options) -> Result<(), Failure> {
+fn convert(
+    base_url: Option<&Url>,
+    media_type: Option<&str>,
+    options: Options,
+) -> Result<(), Failure> {
     let mut bytes = Vec::new();
     io::stdin()
         .lock()
@@ -111,6 +121,7 @@ fn convert(media_type: Option<&str>, options: Options) -> Result<(), Failure> {
     let input = Input {
         bytes: &bytes,
         media_type,
+        base_url,
     };
     let document = webtext::convert(&input, &options).map_err(Failure::Convert)?;
     write(&document)

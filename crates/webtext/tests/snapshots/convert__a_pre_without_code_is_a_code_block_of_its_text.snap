@@ -1,0 +1,16 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"pre_without_code\", Content::Main)?"
+---
+title: Some("Highlighted source")
+content: Some(Main)
+warnings: []
+
+A session:
+
+```
+>>> def area(r):
+...     return 3.14 * r * r   # *not* emphasis
+... 
+>>> area(2)  12.56 <tag> \escaped_
+```
