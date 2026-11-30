@@ -13,6 +13,11 @@ encoding_rs.workspace = true
 htmd.workspace = true
 thiserror.workspace = true
 url.workspace = true
+ureq = { workspace = true, optional = true }
+
+[features]
+# Fetching one URL, within the limits of `Limits`.
+fetch = ["dep:ureq"]
 
 [dev-dependencies]
 insta.workspace = true

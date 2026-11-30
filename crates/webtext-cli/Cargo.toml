@@ -14,7 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
-webtext.workspace = true
+webtext = { workspace = true, features = ["fetch"] }
 
 [lints]
 workspace = true
