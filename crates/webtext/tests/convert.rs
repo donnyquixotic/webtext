@@ -330,6 +330,11 @@ fn a_linked_card_is_one_link() -> TestResult {
         convert(html, None, Content::Full)?.body,
         "[Install Get started.](/docs)"
     );
+    let inline = b"<p>Read<a href=\"/docs\"> the docs </a>today.</p>";
+    assert_eq!(
+        convert(inline, None, Content::Full)?.body,
+        "Read[ the docs ](/docs)today."
+    );
     Ok(())
 }
 
