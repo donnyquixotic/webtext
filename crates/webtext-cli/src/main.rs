@@ -3,10 +3,13 @@
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+use webtext::{ConvertError, Document, Input, Options};
 
-/// The input was not a document the command can convert.
+/// Standard input could not be read.
 const EXIT_INVALID_INPUT: u8 = 2;
+/// The input is not HTML, Markdown or plain text.
+const EXIT_UNSUPPORTED_MEDIA: u8 = 5;
 /// The command itself failed.
 const EXIT_INTERNAL: u8 = 7;
 
@@ -20,16 +23,41 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Convert the HTML document on standard input to Markdown on standard
-    /// output.
-    Convert,
+    /// Convert the document on standard input to Markdown on standard output.
+    Convert {
+        /// The document's `Content-Type`, such as `text/html; charset=utf-8`;
+        /// without it the document is HTML.
+        #[arg(long, value_name = "TYPE")]
+        media_type: Option<String>,
+        /// Which part of an HTML page to convert.
+        #[arg(long, value_enum, default_value_t = ContentArg::Main)]
+        content: ContentArg,
+    },
+}
+
+/// The values of `--content`.
+#[derive(Clone, Copy, ValueEnum)]
+enum ContentArg {
+    /// The page's marked main content, else the body without its navigation.
+    Main,
+    /// Everything in the body.
+    Full,
+}
+
+impl From<ContentArg> for webtext::Content {
+    fn from(content: ContentArg) -> Self {
+        match content {
+            ContentArg::Main => Self::Main,
+            ContentArg::Full => Self::Full,
+        }
+    }
 }
 
 /// Why the command failed, with the exit status it maps to.
 #[derive(Debug)]
 enum Failure {
     Input(io::Error),
-    Convert(webtext::ConvertError),
+    Convert(ConvertError),
     Output(io::Error),
 }
 
@@ -37,13 +65,14 @@ impl Failure {
     const fn exit_code(&self) -> u8 {
         match self {
             Self::Input(_) => EXIT_INVALID_INPUT,
-            Self::Convert(_) | Self::Output(_) => EXIT_INTERNAL,
+            Self::Convert(ConvertError::UnsupportedMedia(_)) => EXIT_UNSUPPORTED_MEDIA,
+            Self::Convert(ConvertError::Converter(_)) | Self::Output(_) => EXIT_INTERNAL,
         }
     }
 
     fn message(&self) -> String {
         match self {
-            Self::Input(error) => format!("standard input could not be read as UTF-8: {error}"),
+            Self::Input(error) => format!("standard input could not be read: {error}"),
             Self::Convert(error) => error.to_string(),
             Self::Output(error) => format!("standard output could not be written: {error}"),
         }
@@ -53,7 +82,15 @@ impl Failure {
 fn main() -> ExitCode {
     let Cli { command } = Cli::parse();
     let outcome = match command {
-        Command::Convert => convert(),
+        Command::Convert {
+            media_type,
+            content,
+        } => convert(
+            media_type.as_deref(),
+            Options {
+                content: content.into(),
+            },
+        ),
     };
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
@@ -65,13 +102,27 @@ fn main() -> ExitCode {
     }
 }
 
-fn convert() -> Result<(), Failure> {
-    let mut html = String::new();
+fn convert(media_type: Option<&str>, options: Options) -> Result<(), Failure> {
+    let mut bytes = Vec::new();
     io::stdin()
         .lock()
-        .read_to_string(&mut html)
+        .read_to_end(&mut bytes)
         .map_err(Failure::Input)?;
-    let markdown = webtext::html_to_markdown(&html).map_err(Failure::Convert)?;
-    let mut stdout = io::stdout().lock();
-    writeln!(stdout, "{markdown}").map_err(Failure::Output)
+    let input = Input {
+        bytes: &bytes,
+        media_type,
+    };
+    let document = webtext::convert(&input, &options).map_err(Failure::Convert)?;
+    write(&document)
+}
+
+/// Writes the body to standard output and each warning to standard error.
+fn write(document: &Document) -> Result<(), Failure> {
+    writeln!(io::stdout().lock(), "{}", document.body).map_err(Failure::Output)?;
+    let mut stderr = io::stderr().lock();
+    for warning in &document.warnings {
+        // A warning that cannot be shown does not undo the document written.
+        let _ = writeln!(stderr, "webtext: warning: {warning}");
+    }
+    Ok(())
 }

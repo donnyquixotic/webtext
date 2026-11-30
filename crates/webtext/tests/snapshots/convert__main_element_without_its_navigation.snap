@@ -1,0 +1,11 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"main_element\", Content::Main)"
+---
+title: Some("Install guide")
+content: Some(Main)
+warnings: []
+
+# Install
+
+Run the installer.

@@ -9,8 +9,12 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+encoding_rs.workspace = true
 htmd.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
 
 [lints]
 workspace = true

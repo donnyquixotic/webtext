@@ -1,0 +1,9 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"js_shell\", Content::Main)"
+---
+title: Some("App")
+content: Some(Main)
+warnings: [MainNotMarked, PossibleJsShell]
+
+You need to enable JavaScript to run this app.

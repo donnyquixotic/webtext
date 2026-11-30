@@ -1,0 +1,11 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"role_main\", Content::Main)"
+---
+title: Some("Reference")
+content: Some(Main)
+warnings: []
+
+# Reference
+
+Every option.

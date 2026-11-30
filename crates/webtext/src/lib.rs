@@ -3,51 +3,145 @@
 //! Conversion is pure: it reads the document it is given and nothing else,
 //! so it never touches the network or the disk.
 
-use htmd::HtmlToMarkdown;
+mod decode;
+mod html;
 
-/// Elements whose content is code or styling for the browser, never text for
-/// the reader.
-const SKIPPED_TAGS: [&str; 2] = ["script", "style"];
+use std::fmt;
+
+/// One document to convert, as bytes with what is known about them.
+#[derive(Clone, Copy, Debug)]
+pub struct Input<'a> {
+    /// The document as it arrived, in whatever character set it uses.
+    pub bytes: &'a [u8],
+    /// A `Content-Type` value such as `text/html; charset=utf-8`; without
+    /// one the document is HTML.
+    pub media_type: Option<&'a str>,
+}
+
+/// How a document is converted.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    /// Which part of an HTML page becomes the document.
+    pub content: Content,
+}
+
+/// Which part of an HTML page becomes the document.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Content {
+    /// The page's own main content: its `<main>` or `role="main"` element,
+    /// else its only `<article>`, else the body without its navigation.
+    #[default]
+    Main,
+    /// Everything in the body that is text for a reader.
+    Full,
+}
+
+/// A converted document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    /// The trimmed text of the page's `<title>`.
+    pub title: Option<String>,
+    /// The document as Markdown.
+    pub body: String,
+    /// The part of the page that was converted; `None` when the input was
+    /// Markdown or plain text, where nothing is selected.
+    pub content: Option<Content>,
+    /// What the body was made from.
+    pub representation: Representation,
+    /// What the reader should know was lost or guessed, in the order found.
+    pub warnings: Vec<Warning>,
+}
+
+/// What a document's body was made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Representation {
+    /// HTML converted to Markdown.
+    ConvertedHtml,
+    /// Markdown passed through.
+    NativeMarkdown,
+    /// Plain text passed through.
+    PlainText,
+}
+
+/// Something lost or guessed while converting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Warning {
+    /// Some bytes did not decode in the document's character set and were
+    /// replaced with U+FFFD.
+    EncodingLoss,
+    /// The page marks no main content, so the body without its navigation
+    /// was taken instead.
+    MainNotMarked,
+    /// The page runs scripts and has little text: it may be built by
+    /// JavaScript, which conversion does not run.
+    PossibleJsShell,
+}
+
+impl Warning {
+    /// The stable code that names this warning in diagnostics and results.
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::EncodingLoss => "encoding_loss",
+            Self::MainNotMarked => "main_not_marked",
+            Self::PossibleJsShell => "possible_js_shell",
+        }
+    }
+}
+
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
 
 /// Why a document could not be converted.
 #[derive(Debug, thiserror::Error)]
-#[error("the document could not be converted: {0}")]
-pub struct ConvertError(#[from] std::io::Error);
+pub enum ConvertError {
+    /// The media type is not HTML, Markdown or plain text.
+    #[error("unsupported media type: {0}")]
+    UnsupportedMedia(String),
+    /// The converter failed, which is a fault in the tool.
+    #[error("the converter failed: {0}")]
+    Converter(#[from] std::io::Error),
+}
 
-/// Converts an HTML document to Markdown.
+/// Converts a document to Markdown.
 ///
 /// ```
-/// let markdown = webtext::html_to_markdown("<h1>Title</h1><p>Some <em>text</em>.</p>")?;
-/// assert_eq!(markdown, "# Title\n\nSome *text*.");
+/// let input = webtext::Input { bytes: b"<h1>Title</h1><p>Some <em>text</em>.</p>", media_type: None };
+/// let document = webtext::convert(&input, &webtext::Options::default())?;
+/// assert_eq!(document.body, "# Title\n\nSome *text*.");
 /// # Ok::<(), webtext::ConvertError>(())
 /// ```
 ///
 /// # Errors
 ///
-/// Returns [`ConvertError`] when the converter cannot write its output.
-pub fn html_to_markdown(html: &str) -> Result<String, ConvertError> {
-    let converter = HtmlToMarkdown::builder()
-        .skip_tags(SKIPPED_TAGS.to_vec())
-        .build();
-    Ok(converter.convert(html)?)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::html_to_markdown;
-
-    #[test]
-    fn scripts_and_styles_leave_no_text() {
-        let html = "<style>p { margin: 0 }</style><p>Kept.</p><script>window.x = 1</script>";
-        assert_eq!(html_to_markdown(html).unwrap(), "Kept.");
+/// Returns [`ConvertError::UnsupportedMedia`] when the media type is not
+/// HTML, Markdown or plain text, and [`ConvertError::Converter`] when the
+/// converter fails.
+pub fn convert(input: &Input<'_>, options: &Options) -> Result<Document, ConvertError> {
+    let decoded = decode::decode(input)?;
+    let mut warnings = Vec::new();
+    if decoded.lossy {
+        warnings.push(Warning::EncodingLoss);
     }
-
-    #[test]
-    fn a_code_block_keeps_its_language_and_lines() {
-        let html = "<pre><code class=\"language-rust\">fn main() {\n    run();\n}</code></pre>";
-        assert_eq!(
-            html_to_markdown(html).unwrap(),
-            "```rust\nfn main() {\n    run();\n}\n```"
-        );
+    if decoded.representation != Representation::ConvertedHtml {
+        return Ok(Document {
+            title: None,
+            body: decoded.text.into_owned(),
+            content: None,
+            representation: decoded.representation,
+            warnings,
+        });
     }
+    let page = html::convert(&decoded.text, options.content)?;
+    warnings.extend(page.warnings);
+    Ok(Document {
+        title: page.title,
+        body: page.body,
+        content: Some(options.content),
+        representation: Representation::ConvertedHtml,
+        warnings,
+    })
 }
