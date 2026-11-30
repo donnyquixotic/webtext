@@ -1,0 +1,20 @@
+[package]
+name = "webtext-cli"
+description = "The webtext command: web documents as Markdown and plain text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "webtext"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+webtext.workspace = true
+
+[lints]
+workspace = true

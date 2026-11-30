@@ -1,0 +1,6 @@
+/target
+*.snap.new
+*.pending-snap
+# Local working material, never part of the repository.
+/notes/
+/.claude/
