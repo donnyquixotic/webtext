@@ -42,7 +42,7 @@ impl ElementHandler for Links {
         };
         let text = handlers.walk_children_content(element.node, inline);
         Some(match self.target(&href) {
-            Some(target) => format!("[{}]({})", one_line(&text), destination(&target)).into(),
+            Some(target) => format!("[{}]({})", one_line(text), destination(&target)).into(),
             None => text.into(),
         })
     }
@@ -50,8 +50,12 @@ impl ElementHandler for Links {
 
 /// A link's text on one line: the blocks of a linked card, such as a
 /// heading and a paragraph, joined with single spaces, since a blank line
-/// would end the link.
-fn one_line(text: &str) -> String {
+/// would end the link. Text already on one line keeps its spaces, which
+/// separate it from the words around the link.
+fn one_line(text: String) -> String {
+    if !text.contains('\n') {
+        return text;
+    }
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty())
