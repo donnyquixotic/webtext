@@ -3,7 +3,9 @@
 
 use std::fmt;
 use std::io::{self, Read};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use ureq::config::Config;
@@ -21,6 +23,8 @@ const ACCEPT: &str = "text/markdown, text/html;q=0.9, text/plain;q=0.5";
 const USER_AGENT: &str = concat!("webtext/", env!("CARGO_PKG_VERSION"));
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_REDIRECTS: usize = 5;
+/// How many addresses ureq's resolver result holds.
+const MAX_CONNECT_ADDRESSES: usize = 16;
 /// The most bytes of body kept, after decompression.
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
 
@@ -288,17 +292,44 @@ impl Resolver for CheckedResolver {
     fn resolve(
         &self,
         uri: &Uri,
-        config: &Config,
+        _: &Config,
         timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
-        let addresses = DefaultResolver::default().resolve(uri, config, timeout)?;
+        let host_and_port = uri
+            .scheme()
+            .zip(uri.authority())
+            .and_then(|(scheme, authority)| DefaultResolver::host_and_port(scheme, authority))
+            .ok_or_else(|| ureq::Error::BadUri(uri.to_string()))?;
+        // The whole answer is checked, though ureq holds at most
+        // `MAX_CONNECT_ADDRESSES` of its addresses to connect to.
+        let (sender, receiver) = mpsc::sync_channel(1);
+        thread::spawn(move || sender.send(host_and_port.to_socket_addrs().map(Vec::from_iter)));
+        let addresses = match receiver.recv_timeout(*timeout.after) {
+            Ok(lookup) => lookup?,
+            Err(RecvTimeoutError::Timeout) => return Err(ureq::Error::Timeout(timeout.reason)),
+            Err(RecvTimeoutError::Disconnected) => return Err(ureq::Error::HostNotFound),
+        };
         if !self.allow_private
-            && let Some(refused) = addresses.iter().find(|address| is_private(address.ip()))
+            && let Some(refused) = first_private(&addresses)
         {
-            return Err(ureq::Error::Other(Box::new(RefusedAddress(refused.ip()))));
+            return Err(ureq::Error::Other(Box::new(RefusedAddress(refused))));
         }
-        Ok(addresses)
+        let mut resolved = self.empty();
+        for address in addresses.into_iter().take(MAX_CONNECT_ADDRESSES) {
+            resolved.push(address);
+        }
+        if resolved.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(resolved)
     }
+}
+
+fn first_private(addresses: &[SocketAddr]) -> Option<IpAddr> {
+    addresses
+        .iter()
+        .map(SocketAddr::ip)
+        .find(|&address| is_private(address))
 }
 
 /// The private address a host resolved to, carried out of the resolver.
@@ -317,7 +348,19 @@ impl std::error::Error for RefusedAddress {}
 mod tests {
     use url::Url;
 
-    use super::{FetchError, refuse_downgrade};
+    use std::net::SocketAddr;
+
+    use super::{FetchError, first_private, refuse_downgrade};
+
+    #[test]
+    fn every_address_of_an_answer_is_checked() {
+        let mut addresses: Vec<SocketAddr> = (1..=20)
+            .map(|host| SocketAddr::from(([93, 184, 215, host], 443)))
+            .collect();
+        assert_eq!(first_private(&addresses), None);
+        addresses.push(SocketAddr::from(([127, 0, 0, 1], 443)));
+        assert_eq!(first_private(&addresses), Some([127, 0, 0, 1].into()));
+    }
 
     #[test]
     fn a_redirect_from_https_to_http_is_refused() {
