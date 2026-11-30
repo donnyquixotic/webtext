@@ -1,0 +1,15 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"two_articles\", Content::Main)"
+---
+title: Some("Front page")
+content: Some(Main)
+warnings: [MainNotMarked]
+
+## First
+
+One.
+
+## Second
+
+Two.

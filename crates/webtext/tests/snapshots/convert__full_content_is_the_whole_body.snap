@@ -1,0 +1,21 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"main_element\", Content::Full)"
+---
+title: Some("Install guide")
+content: Some(Full)
+warnings: []
+
+Site banner
+
+[Home](/)
+
+On this page
+
+# Install
+
+Run the installer.
+
+Related reading
+
+Copyright

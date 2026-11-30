@@ -11,8 +11,8 @@ yanked = "deny"
 version = 2
 confidence-threshold = 0.9
 # Extended only when a dependency actually needs it: ISC is ego-tree, the tree
-# the converter builds.
-allow = ["Apache-2.0", "ISC", "MIT", "Unicode-3.0"]
+# the converter builds; BSD-3-Clause is encoding_rs's index data.
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
 
 [bans]
 multiple-versions = "warn"

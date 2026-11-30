@@ -1,0 +1,11 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"single_article\", Content::Main)"
+---
+title: Some("A post")
+content: Some(Main)
+warnings: []
+
+# A post
+
+The post itself.

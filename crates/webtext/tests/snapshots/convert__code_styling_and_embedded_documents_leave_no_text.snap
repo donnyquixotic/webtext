@@ -1,0 +1,11 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"never_text\", Content::Full)"
+---
+title: Some("Kept apart")
+content: Some(Full)
+warnings: []
+
+Before.
+
+After, and long enough that this page is not mistaken for a shell built by JavaScript: it carries a full paragraph of its own text, written straight into the HTML the server sent, and then a second sentence so the count is well past two hundred characters.

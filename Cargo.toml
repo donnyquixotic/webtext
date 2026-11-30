@@ -15,10 +15,14 @@ webtext = { path = "crates/webtext" }
 # HTML to Markdown, on html5ever; its handlers and skipped tags are how the
 # library shapes the output.
 htmd = "0.7.0"
+# Character sets: the WHATWG encoding tables a browser decodes a page with.
+encoding_rs = "0.8.44"
 # Typed errors in the library.
 thiserror = "2.0.17"
 # Typed command-line parsing.
 clap = { version = "4.6.7", features = ["derive"] }
+# Snapshot tests of conversion output.
+insta = "1.49.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
