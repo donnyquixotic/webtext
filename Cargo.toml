@@ -19,6 +19,10 @@ htmd = "0.7.0"
 encoding_rs = "0.8.44"
 # Resolving links and images against the page's base URL.
 url = "2.5.9"
+# HTTP and HTTPS for `fetch`: blocking, rustls with ring and the bundled
+# Mozilla roots, gzip and brotli. Its `Resolver` hook is where every address
+# is checked before a connection is made.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "gzip", "brotli"] }
 # Typed errors in the library.
 thiserror = "2.0.17"
 # Typed command-line parsing.

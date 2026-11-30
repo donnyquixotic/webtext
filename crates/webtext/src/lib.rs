@@ -5,13 +5,19 @@
 
 mod code;
 mod decode;
+#[cfg(feature = "fetch")]
+mod fetch;
 mod html;
 mod links;
 mod output;
+#[cfg(feature = "fetch")]
+mod policy;
 mod table;
 
 use std::fmt;
 
+#[cfg(feature = "fetch")]
+pub use fetch::{FetchError, Fetched, Limits, fetch};
 pub use url::Url;
 
 /// One document to convert, as bytes with what is known about them.
@@ -104,6 +110,9 @@ pub enum Warning {
     ComplexTable,
     /// The body was cut to stay within [`Options::max_output_bytes`].
     OutputTruncated,
+    /// The fetched body was longer than 8 MiB and was cut there before
+    /// converting.
+    InputTruncated,
     /// The page runs scripts and has little text: it may be built by
     /// JavaScript, which conversion does not run.
     PossibleJsShell,
@@ -118,6 +127,7 @@ impl Warning {
             Self::MainNotMarked => "main_not_marked",
             Self::ComplexTable => "complex_table",
             Self::OutputTruncated => "output_truncated",
+            Self::InputTruncated => "input_truncated",
             Self::PossibleJsShell => "possible_js_shell",
         }
     }
