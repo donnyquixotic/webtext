@@ -48,9 +48,10 @@ pub(crate) struct Proxy {
 }
 
 impl Proxy {
-    /// Starts listening; each name a request carries is looked up within
-    /// `lookup_timeout`.
-    pub(crate) fn start(reach: Reach, lookup_timeout: Duration) -> io::Result<Self> {
+    /// Starts listening. `limit` is the render's time limit: how long a name
+    /// may take to look up, and how long a server may stay silent before
+    /// its exchange ends, so none outlives the render by more than that.
+    pub(crate) fn start(reach: Reach, limit: Duration) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let address = listener.local_addr()?;
         let stopped = Arc::new(AtomicBool::new(false));
@@ -62,7 +63,7 @@ impl Proxy {
                 }
                 if let Ok(client) = client {
                     // A failed exchange only fails that request in the browser.
-                    thread::spawn(move || serve(client, reach, lookup_timeout).ok());
+                    thread::spawn(move || serve(client, reach, limit).ok());
                 }
             }
         });
@@ -85,7 +86,7 @@ impl Drop for Proxy {
 /// Answers one connection: a `CONNECT` becomes a byte tunnel, an `http://`
 /// request is forwarded as the only one on its upstream connection, and
 /// anything else, or any address the reach refuses, gets an empty 403.
-fn serve(mut client: TcpStream, reach: Reach, lookup_timeout: Duration) -> io::Result<()> {
+fn serve(mut client: TcpStream, reach: Reach, limit: Duration) -> io::Result<()> {
     let mut reader = BufReader::new(client.try_clone()?);
     let mut request_line = String::new();
     reader.read_line(&mut request_line)?;
@@ -114,7 +115,7 @@ fn serve(mut client: TcpStream, reach: Reach, lookup_timeout: Duration) -> io::R
         return client.write_all(REFUSED);
     };
     let scheme = if path.is_some() { "http" } else { "https" };
-    let Some(mut upstream) = connect(authority, scheme, reach, lookup_timeout) else {
+    let Some(mut upstream) = connect(authority, scheme, reach, limit) else {
         return client.write_all(REFUSED);
     };
     match path {
@@ -129,9 +130,7 @@ fn serve(mut client: TcpStream, reach: Reach, lookup_timeout: Duration) -> io::R
     let mut to_upstream = upstream.try_clone()?;
     thread::spawn(move || {
         io::copy(&mut reader, &mut to_upstream).ok();
-        // The browser is done with this exchange, or gone: the upstream side
-        // is closed too, so a server that never answers holds nothing open.
-        to_upstream.shutdown(Shutdown::Both).ok();
+        to_upstream.shutdown(Shutdown::Write).ok();
     });
     let copied = io::copy(&mut upstream, &mut client);
     // Shutting the socket down ends the copy the other way too; left open
@@ -141,18 +140,15 @@ fn serve(mut client: TcpStream, reach: Reach, lookup_timeout: Duration) -> io::R
 }
 
 /// A connection to one of the addresses `authority` resolves to, when the
-/// reach allows every one of them.
-fn connect(
-    authority: &str,
-    scheme: &str,
-    reach: Reach,
-    lookup_timeout: Duration,
-) -> Option<TcpStream> {
-    let addresses = lookup(host_and_port(authority, scheme)?, lookup_timeout).ok()?;
+/// reach allows every one of them, whose reads wait at most `limit`.
+fn connect(authority: &str, scheme: &str, reach: Reach, limit: Duration) -> Option<TcpStream> {
+    let addresses = lookup(host_and_port(authority, scheme)?, limit).ok()?;
     if addresses.is_empty() || !reach.allows(&addresses) {
         return None;
     }
-    TcpStream::connect(addresses.as_slice()).ok()
+    let upstream = TcpStream::connect(addresses.as_slice()).ok()?;
+    upstream.set_read_timeout(Some(limit)).ok()?;
+    Some(upstream)
 }
 
 /// `authority` with its port, or the scheme's: `http` for a plain request,
@@ -174,7 +170,7 @@ mod tests {
 
     use super::*;
 
-    const LOOKUP: Duration = Duration::from_secs(5);
+    const LIMIT: Duration = Duration::from_secs(5);
 
     fn exchange(proxy: &Proxy, request: &str) -> io::Result<String> {
         let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy.port()))?;
@@ -198,7 +194,7 @@ mod tests {
     fn a_request_for_a_private_address_gets_403_and_never_arrives() -> io::Result<()> {
         let listener = quiet_listener()?;
         let port = listener.local_addr()?.port();
-        let proxy = Proxy::start(Reach::Public, LOOKUP)?;
+        let proxy = Proxy::start(Reach::Public, LIMIT)?;
         let answer = exchange(
             &proxy,
             &format!("GET http://127.0.0.1:{port}/ HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"),
@@ -212,7 +208,7 @@ mod tests {
     fn a_connect_to_a_private_address_gets_403_and_never_arrives() -> io::Result<()> {
         let listener = quiet_listener()?;
         let port = listener.local_addr()?.port();
-        let proxy = Proxy::start(Reach::Public, LOOKUP)?;
+        let proxy = Proxy::start(Reach::Public, LIMIT)?;
         let answer = exchange(
             &proxy,
             &format!("CONNECT localhost:{port} HTTP/1.1\r\n\r\n"),
@@ -243,10 +239,10 @@ mod tests {
     }
 
     #[test]
-    fn a_browser_done_with_an_unanswered_request_ends_the_exchange() -> io::Result<()> {
+    fn a_server_that_never_answers_is_left_once_the_limit_passes() -> io::Result<()> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let address = listener.local_addr()?;
-        let proxy = Proxy::start(Reach::Only(address), LOOKUP)?;
+        let proxy = Proxy::start(Reach::Only(address), Duration::from_millis(500))?;
         let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy.port()))?;
         write!(
             client,
@@ -254,7 +250,6 @@ mod tests {
         )?;
         // The server takes the connection and never answers.
         let (_upstream, _) = listener.accept()?;
-        client.shutdown(Shutdown::Write)?;
         client.set_read_timeout(Some(Duration::from_secs(5)))?;
         let mut rest = [0; 1];
         assert_eq!(client.read(&mut rest)?, 0, "the exchange stayed open");
@@ -271,7 +266,7 @@ mod tests {
             stream.read_exact(&mut ping)?;
             stream.write_all(&ping)
         });
-        let proxy = Proxy::start(Reach::Only(address), LOOKUP)?;
+        let proxy = Proxy::start(Reach::Only(address), LIMIT)?;
         let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy.port()))?;
         write!(client, "CONNECT {address} HTTP/1.1\r\n\r\n")?;
         let mut opened = vec![0; TUNNEL_OPEN.len()];
