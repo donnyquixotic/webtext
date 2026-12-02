@@ -1,24 +1,13 @@
 //! The `webtext` command.
 
+mod json;
+
 use std::io::{self, Read, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use webtext::{ConvertError, Document, FetchError, Input, Limits, Options, Url, Warning};
-
-/// A bad URL, or standard input could not be read.
-const EXIT_INVALID_INPUT: u8 = 2;
-/// A scheme, address or redirect the fetch rules refuse.
-const EXIT_POLICY_DENIED: u8 = 3;
-/// The fetch failed: the connection, or a status outside 2xx.
-const EXIT_FETCH_FAILED: u8 = 4;
-/// The input is not HTML, Markdown or plain text.
-const EXIT_UNSUPPORTED_MEDIA: u8 = 5;
-/// The fetch's time limit passed.
-const EXIT_TIMEOUT: u8 = 6;
-/// The command itself failed.
-const EXIT_INTERNAL: u8 = 7;
 
 /// Web documents as Markdown.
 #[derive(Parser)]
@@ -70,6 +59,10 @@ struct OutputArgs {
     /// paragraph.
     #[arg(long, value_name = "N", default_value_t = Options::default().max_output_bytes)]
     max_bytes: usize,
+    /// Write one JSON object with the document, where it came from and what
+    /// was lost, errors included.
+    #[arg(long)]
+    json: bool,
 }
 
 impl OutputArgs {
@@ -100,30 +93,94 @@ impl From<ContentArg> for webtext::Content {
     }
 }
 
-/// Why the command failed, with the exit status it maps to.
+/// What a command found: where the document came from, and the document or
+/// why there is none.
+struct Report {
+    acquisition: Acquisition,
+    source: Source,
+    result: Result<Document, Failure>,
+}
+
+/// How the document was obtained.
+#[derive(Clone, Copy)]
+enum Acquisition {
+    /// Given on standard input.
+    Provided,
+    /// Fetched over HTTP.
+    Static,
+}
+
+/// What is known about where the document came from.
+#[derive(Default)]
+struct Source {
+    requested_url: Option<Url>,
+    final_url: Option<Url>,
+    http_status: Option<u16>,
+    /// The type and subtype of the `Content-Type` given, without parameters.
+    media_type: Option<String>,
+}
+
+/// Why there is no document.
 #[derive(Debug)]
 enum Failure {
     Input(io::Error),
     Fetch(FetchError),
     Convert(ConvertError),
-    Output(io::Error),
+}
+
+/// The stable code of a failure, and the exit status it maps to.
+#[derive(Clone, Copy)]
+enum Code {
+    InvalidInput,
+    PolicyDenied,
+    NetworkError,
+    HttpError,
+    UnsupportedMedia,
+    Timeout,
+    InternalError,
+}
+
+impl Code {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::InvalidInput => "invalid_input",
+            Self::PolicyDenied => "policy_denied",
+            Self::NetworkError => "network_error",
+            Self::HttpError => "http_error",
+            Self::UnsupportedMedia => "unsupported_media",
+            Self::Timeout => "timeout",
+            Self::InternalError => "internal_error",
+        }
+    }
+
+    const fn exit_status(self) -> u8 {
+        match self {
+            Self::InvalidInput => 2,
+            Self::PolicyDenied => 3,
+            Self::NetworkError | Self::HttpError => 4,
+            Self::UnsupportedMedia => 5,
+            Self::Timeout => 6,
+            Self::InternalError => 7,
+        }
+    }
 }
 
 impl Failure {
-    const fn exit_code(&self) -> u8 {
+    const fn code(&self) -> Code {
         match self {
-            Self::Input(_) | Self::Fetch(FetchError::InvalidUrl { .. }) => EXIT_INVALID_INPUT,
+            Self::Input(_) | Self::Fetch(FetchError::InvalidUrl { .. }) => Code::InvalidInput,
             Self::Fetch(
                 FetchError::Scheme { .. }
                 | FetchError::Credentials { .. }
                 | FetchError::PrivateAddress { .. }
                 | FetchError::Downgrade { .. }
                 | FetchError::TooManyRedirects { .. },
-            ) => EXIT_POLICY_DENIED,
-            Self::Fetch(FetchError::Http { .. } | FetchError::Network { .. }) => EXIT_FETCH_FAILED,
-            Self::Fetch(FetchError::Timeout { .. }) => EXIT_TIMEOUT,
-            Self::Convert(ConvertError::UnsupportedMedia(_)) => EXIT_UNSUPPORTED_MEDIA,
-            Self::Convert(ConvertError::Converter(_)) | Self::Output(_) => EXIT_INTERNAL,
+            ) => Code::PolicyDenied,
+            Self::Fetch(FetchError::Network { .. }) => Code::NetworkError,
+            Self::Fetch(FetchError::Http { .. }) => Code::HttpError,
+            Self::Fetch(FetchError::Timeout { .. }) => Code::Timeout,
+            Self::Convert(ConvertError::UnsupportedMedia(_)) => Code::UnsupportedMedia,
+            Self::Convert(ConvertError::Converter(_)) => Code::InternalError,
         }
     }
 
@@ -135,19 +192,21 @@ impl Failure {
             }
             Self::Fetch(error) => error.to_string(),
             Self::Convert(error) => error.to_string(),
-            Self::Output(error) => format!("standard output could not be written: {error}"),
         }
     }
 }
 
 fn main() -> ExitCode {
     let Cli { command } = Cli::parse();
-    let outcome = match command {
+    let (report, json) = match command {
         Command::Convert {
             base_url,
             media_type,
             output,
-        } => convert(base_url.as_ref(), media_type.as_deref(), output.options()),
+        } => (
+            convert(base_url.as_ref(), media_type.as_deref(), output.options()),
+            output.json,
+        ),
         Command::Fetch {
             url,
             output,
@@ -158,56 +217,106 @@ fn main() -> ExitCode {
                 timeout: Duration::from_secs(timeout),
                 allow_private,
             };
-            fetch(&url, &limits, output.options())
+            (fetch(&url, &limits, output.options()), output.json)
         }
     };
-    match outcome {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(failure) => {
-            // Nothing is left to report to if standard error is closed too.
-            let _ = writeln!(io::stderr().lock(), "webtext: {}", failure.message());
-            ExitCode::from(failure.exit_code())
-        }
+    let written = if json {
+        json::write(&report)
+    } else {
+        write_text(&report)
+    };
+    if let Err(error) = written {
+        // Nothing is left to report to if standard error is closed too.
+        let _ = writeln!(
+            io::stderr().lock(),
+            "webtext: standard output could not be written: {error}"
+        );
+        return ExitCode::from(Code::InternalError.exit_status());
+    }
+    match &report.result {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(failure) => ExitCode::from(failure.code().exit_status()),
     }
 }
 
-fn convert(
-    base_url: Option<&Url>,
-    media_type: Option<&str>,
-    options: Options,
-) -> Result<(), Failure> {
+fn convert(base_url: Option<&Url>, media_type: Option<&str>, options: Options) -> Report {
     let mut bytes = Vec::new();
-    io::stdin()
+    let result = io::stdin()
         .lock()
         .read_to_end(&mut bytes)
-        .map_err(Failure::Input)?;
-    let input = Input {
-        bytes: &bytes,
-        media_type,
-        base_url,
+        .map_err(Failure::Input)
+        .and_then(|_| {
+            let input = Input {
+                bytes: &bytes,
+                media_type,
+                base_url,
+            };
+            webtext::convert(&input, &options).map_err(Failure::Convert)
+        });
+    Report {
+        acquisition: Acquisition::Provided,
+        source: Source {
+            media_type: media_type.map(essence),
+            ..Source::default()
+        },
+        result,
+    }
+}
+
+fn fetch(url: &str, limits: &Limits, options: Options) -> Report {
+    let fetched = match webtext::fetch(url, limits) {
+        Ok(fetched) => fetched,
+        Err(error) => {
+            return Report {
+                acquisition: Acquisition::Static,
+                source: Source::default(),
+                result: Err(Failure::Fetch(error)),
+            };
+        }
     };
-    let document = webtext::convert(&input, &options).map_err(Failure::Convert)?;
-    write(&document)
+    let result = webtext::convert(&Input::from(&fetched), &options)
+        .map(|mut document| {
+            if fetched.body_cut {
+                // The input was cut before anything else was found.
+                document.warnings.insert(0, Warning::InputTruncated);
+            }
+            document
+        })
+        .map_err(Failure::Convert);
+    Report {
+        acquisition: Acquisition::Static,
+        source: Source {
+            media_type: fetched.content_type.as_deref().map(essence),
+            requested_url: Some(fetched.requested_url),
+            final_url: Some(fetched.final_url),
+            http_status: Some(fetched.status),
+        },
+        result,
+    }
 }
 
-fn fetch(url: &str, limits: &Limits, options: Options) -> Result<(), Failure> {
-    let fetched = webtext::fetch(url, limits).map_err(Failure::Fetch)?;
-    let mut document =
-        webtext::convert(&Input::from(&fetched), &options).map_err(Failure::Convert)?;
-    if fetched.body_cut {
-        // The input was cut before anything else was found.
-        document.warnings.insert(0, Warning::InputTruncated);
-    }
-    write(&document)
+/// A `Content-Type` value's type and subtype, lowercased, without its
+/// parameters.
+fn essence(media_type: &str) -> String {
+    let essence = media_type.split(';').next().unwrap_or_default();
+    essence.trim().to_ascii_lowercase()
 }
 
-/// Writes the body, if any, as lines on standard output and each warning on
-/// standard error.
-fn write(document: &Document) -> Result<(), Failure> {
-    if !document.body.is_empty() {
-        writeln!(io::stdout().lock(), "{}", document.body).map_err(Failure::Output)?;
-    }
+/// Writes the body, if any, as lines on standard output, and each warning or
+/// the failure on standard error.
+fn write_text(report: &Report) -> io::Result<()> {
     let mut stderr = io::stderr().lock();
+    let document = match &report.result {
+        Ok(document) => document,
+        Err(failure) => {
+            // Nothing is left to report to if standard error is closed too.
+            let _ = writeln!(stderr, "webtext: {}", failure.message());
+            return Ok(());
+        }
+    };
+    if !document.body.is_empty() {
+        writeln!(io::stdout().lock(), "{}", document.body)?;
+    }
     for warning in &document.warnings {
         let detail = if *warning == Warning::OutputTruncated {
             format!(" ({} bytes left out)", document.omitted_bytes)

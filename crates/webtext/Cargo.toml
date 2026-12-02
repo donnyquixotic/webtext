@@ -1,6 +1,6 @@
 [package]
 name = "webtext"
-description = "Web documents as Markdown and plain text"
+description = "Web pages as Markdown"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
