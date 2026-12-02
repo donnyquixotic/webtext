@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use url::Url;
+use url::{Position, Url};
 
 use crate::fetch::{first_private, lookup};
 
@@ -88,44 +88,47 @@ impl Drop for Proxy {
 /// anything else, or any address the reach refuses, gets an empty 403.
 fn serve(mut client: TcpStream, reach: Reach, limit: Duration) -> io::Result<()> {
     let mut reader = BufReader::new(client.try_clone()?);
-    let mut request_line = String::new();
-    reader.read_line(&mut request_line)?;
-    let mut headers = String::new();
+    let mut request_line = Vec::new();
+    reader.read_until(b'\n', &mut request_line)?;
+    // Header values may hold any bytes; only their names are read.
+    let mut headers = Vec::new();
     loop {
-        let mut header = String::new();
-        if reader.read_line(&mut header)? == 0 || header.trim().is_empty() {
+        let mut header = Vec::new();
+        if reader.read_until(b'\n', &mut header)? == 0 || header.trim_ascii().is_empty() {
             break;
         }
-        let name = header.split(':').next().unwrap_or_default().trim();
-        if !HOP_BY_HOP.iter().any(|hop| name.eq_ignore_ascii_case(hop)) {
-            headers.push_str(&header);
+        let name = header
+            .split(|&byte| byte == b':')
+            .next()
+            .unwrap_or_default();
+        if !HOP_BY_HOP
+            .iter()
+            .any(|hop| name.trim_ascii().eq_ignore_ascii_case(hop.as_bytes()))
+        {
+            headers.extend(header);
         }
     }
+    let request_line = String::from_utf8_lossy(&request_line);
     let mut parts = request_line.split_whitespace();
-    let (method, target) = (
-        parts.next().unwrap_or_default(),
-        parts.next().unwrap_or_default(),
-    );
-    let (authority, path) = if method == "CONNECT" {
-        (target, None)
-    } else if let Some(rest) = target.strip_prefix("http://") {
-        let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-        (authority, Some(if path.is_empty() { "/" } else { path }))
+    let method = parts.next().unwrap_or_default();
+    let Some(url) = parts.next().and_then(|named| target(method, named)) else {
+        return client.write_all(REFUSED);
+    };
+    let Some(mut upstream) = connect(&url, reach, limit) else {
+        return client.write_all(REFUSED);
+    };
+    if method == "CONNECT" {
+        client.write_all(TUNNEL_OPEN)?;
     } else {
-        return client.write_all(REFUSED);
-    };
-    let scheme = if path.is_some() { "http" } else { "https" };
-    let Some(mut upstream) = connect(authority, scheme, reach, limit) else {
-        return client.write_all(REFUSED);
-    };
-    match path {
-        None => client.write_all(TUNNEL_OPEN)?,
         // One request per upstream connection, so a reused connection
         // cannot carry a second request to a host that was not checked.
-        Some(path) => write!(
+        write!(
             upstream,
-            "{method} {path} HTTP/1.1\r\n{headers}Connection: close\r\n\r\n"
-        )?,
+            "{method} {} HTTP/1.1\r\n",
+            &url[Position::BeforePath..]
+        )?;
+        upstream.write_all(&headers)?;
+        upstream.write_all(b"Connection: close\r\n\r\n")?;
     }
     let mut to_upstream = upstream.try_clone()?;
     thread::spawn(move || {
@@ -139,28 +142,27 @@ fn serve(mut client: TcpStream, reach: Reach, limit: Duration) -> io::Result<()>
     copied.map(drop)
 }
 
-/// A connection to one of the addresses `authority` resolves to, when the
+/// The URL a request names: an `http://` URL, or a `CONNECT` authority read
+/// as `https`, so a missing port is 443 and an explicit one stays.
+fn target(method: &str, named: &str) -> Option<Url> {
+    if method == "CONNECT" {
+        Url::parse(&format!("https://{named}")).ok()
+    } else {
+        Url::parse(named).ok().filter(|url| url.scheme() == "http")
+    }
+}
+
+/// A connection to one of the addresses the URL's host resolves to, when the
 /// reach allows every one of them, whose reads wait at most `limit`.
-fn connect(authority: &str, scheme: &str, reach: Reach, limit: Duration) -> Option<TcpStream> {
-    let addresses = lookup(host_and_port(authority, scheme)?, limit).ok()?;
+fn connect(url: &Url, reach: Reach, limit: Duration) -> Option<TcpStream> {
+    let host_and_port = format!("{}:{}", url.host_str()?, url.port_or_known_default()?);
+    let addresses = lookup(host_and_port, limit).ok()?;
     if addresses.is_empty() || !reach.allows(&addresses) {
         return None;
     }
     let upstream = TcpStream::connect(addresses.as_slice()).ok()?;
     upstream.set_read_timeout(Some(limit)).ok()?;
     Some(upstream)
-}
-
-/// `authority` with its port, or the scheme's: `http` for a plain request,
-/// `https` for a `CONNECT`. The `url` crate splits the host from the port,
-/// brackets and all.
-fn host_and_port(authority: &str, scheme: &str) -> Option<String> {
-    let parsed = Url::parse(&format!("{scheme}://{authority}")).ok()?;
-    Some(format!(
-        "{}:{}",
-        parsed.host_str()?,
-        parsed.port_or_known_default()?
-    ))
 }
 
 #[cfg(test)]
@@ -220,22 +222,36 @@ mod tests {
 
     #[test]
     fn a_target_keeps_its_own_port_and_otherwise_takes_its_schemes() {
-        assert_eq!(
-            host_and_port("example.com:80", "https").as_deref(),
-            Some("example.com:80")
-        );
-        assert_eq!(
-            host_and_port("example.com:443", "https").as_deref(),
-            Some("example.com:443")
-        );
-        assert_eq!(
-            host_and_port("example.com", "http").as_deref(),
-            Some("example.com:80")
-        );
-        assert_eq!(
-            host_and_port("[::1]:8080", "http").as_deref(),
-            Some("[::1]:8080")
-        );
+        let port = |method, named| target(method, named)?.port_or_known_default();
+        assert_eq!(port("CONNECT", "example.com:80"), Some(80));
+        assert_eq!(port("CONNECT", "example.com"), Some(443));
+        assert_eq!(port("GET", "http://example.com/"), Some(80));
+        assert_eq!(port("GET", "http://[::1]:8080/"), Some(8080));
+        assert_eq!(target("GET", "https://example.com/"), None);
+    }
+
+    #[test]
+    fn a_request_arrives_with_its_header_bytes_and_without_hop_by_hop_headers() -> io::Result<()> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let address = listener.local_addr()?;
+        let proxy = Proxy::start(Reach::Only(address), LIMIT)?;
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy.port()))?;
+        write!(
+            client,
+            "GET http://{address}/a?b HTTP/1.1\r\nHost: {address}\r\n"
+        )?;
+        client.write_all(b"X-Name: r\xe9sum\xe9\r\nProxy-Connection: keep-alive\r\n\r\n")?;
+        let (upstream, _) = listener.accept()?;
+        let mut reader = BufReader::new(&upstream);
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") && reader.read_until(b'\n', &mut head)? > 0 {}
+        let expected = [
+            format!("GET /a?b HTTP/1.1\r\nHost: {address}\r\n").as_bytes(),
+            b"X-Name: r\xe9sum\xe9\r\nConnection: close\r\n\r\n",
+        ]
+        .concat();
+        assert_eq!(head, expected);
+        Ok(())
     }
 
     #[test]

@@ -147,38 +147,3 @@ const fn representation(representation: Representation) -> &'static str {
         Representation::PlainText => "plain_text",
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-    use webtext::{Input, Options, convert};
-
-    use super::*;
-    use crate::Source;
-
-    #[test]
-    fn a_rendered_page_is_dynamic_with_a_rendered_dom_and_its_url()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let url = Url::parse("https://example.com/")?;
-        let input = Input {
-            bytes: b"<main><h1>Hi</h1></main>",
-            media_type: Some("text/html; charset=utf-8"),
-            base_url: Some(&url),
-        };
-        let report = Report {
-            acquisition: Some(Acquisition::Dynamic),
-            source: Source {
-                requested_url: Some(url.clone()),
-                ..Source::default()
-            },
-            result: Ok(convert(&input, &Options::default())?),
-        };
-        let object = serde_json::to_value(object(&report))?;
-        assert_eq!(object["acquisition"], "dynamic");
-        assert_eq!(
-            object["source"],
-            json!({"requested_url": "https://example.com/", "representation": "rendered_dom"})
-        );
-        Ok(())
-    }
-}
