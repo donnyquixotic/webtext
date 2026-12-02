@@ -5,7 +5,7 @@
 use std::error::Error;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
@@ -23,7 +23,7 @@ const PAGE: (&str, &str) = (
 /// fails to load.
 const NOTHING: (&str, &str) = ("exit 0", "exit /b 0");
 /// A browser that never finishes.
-const NEVER: (&str, &str) = ("exec sleep 30", "ping -n 30 127.0.0.1 > nul");
+const NEVER: (&str, &str) = ("exec sleep 30", ":again\r\ngoto again");
 
 /// Writes a script that behaves as given, ignoring the flags it is passed.
 fn browser(name: &str, (unix, windows): (&str, &str)) -> io::Result<PathBuf> {
@@ -42,7 +42,7 @@ fn browser(name: &str, (unix, windows): (&str, &str)) -> io::Result<PathBuf> {
 
 /// Runs `webtext render` with the browser and these arguments, against a
 /// loopback URL the stand-in never reaches.
-fn render(browser: &PathBuf, args: &[&str]) -> io::Result<Output> {
+fn render(browser: &Path, args: &[&str]) -> io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_webtext"))
         .arg("render")
         .arg("--browser")
@@ -96,6 +96,8 @@ fn a_rendered_page_cut_short_is_partial() -> TestResult {
     assert_eq!(object["status"], "partial");
     assert_eq!(object["warnings"], json!(["output_truncated"]));
     assert!(object["omitted_bytes"].as_u64() > Some(0));
+    // The newline that ends the document counts toward the 30.
+    assert!(object["document"]["body"].as_str().map(str::len) < Some(30));
     Ok(())
 }
 
