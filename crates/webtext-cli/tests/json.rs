@@ -315,3 +315,41 @@ fn an_argument_that_is_not_utf8_is_invalid_input() -> TestResult {
     assert_eq!(without.stdout, b"");
     Ok(())
 }
+
+#[test]
+fn a_render_of_a_private_address_is_refused_before_a_browser_starts() -> TestResult {
+    let output = run(
+        &[
+            "render",
+            "--browser",
+            "no-such-browser",
+            "http://127.0.0.1:9/",
+        ],
+        b"",
+    )?;
+    assert_eq!(output.status.code(), Some(3));
+    let object = object(&output)?;
+    assert_eq!(object["acquisition"], "dynamic");
+    assert_eq!(object["error"]["code"], "policy_denied");
+    Ok(())
+}
+
+#[test]
+fn a_browser_that_cannot_start_is_provider_unavailable_and_exits_4() -> TestResult {
+    let output = run(
+        &[
+            "render",
+            "--browser",
+            "no-such-browser",
+            "--allow-private",
+            "http://127.0.0.1:9/",
+        ],
+        b"",
+    )?;
+    assert_eq!(output.status.code(), Some(4));
+    let object = object(&output)?;
+    assert_eq!(object["error"]["code"], "provider_unavailable");
+    let message = object["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("no-such-browser"), "{message}");
+    Ok(())
+}
