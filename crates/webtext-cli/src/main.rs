@@ -3,12 +3,15 @@
 mod json;
 
 use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use webtext::{ConvertError, Document, FetchError, Input, Limits, Options, Url, Warning};
+use webtext::{
+    ConvertError, Document, FetchError, Input, Limits, Options, RenderError, Url, Warning,
+};
 
 /// Web documents as Markdown.
 #[derive(Parser)]
@@ -42,6 +45,26 @@ enum Command {
         output: OutputArgs,
         /// The seconds the whole fetch may take.
         #[arg(long, value_name = "SECONDS", default_value_t = Limits::default().timeout.as_secs())]
+        timeout: u64,
+        /// Allow loopback, private and other local addresses, as for a
+        /// developer's own server.
+        #[arg(long)]
+        allow_private: bool,
+    },
+    /// Render one http or https URL in an installed Chrome, Chromium or Edge,
+    /// letting its scripts run, and write the result as Markdown on standard
+    /// output.
+    Render {
+        /// The URL to render.
+        url: String,
+        /// The browser to run; without it, the first Chrome, Chromium or Edge
+        /// installed.
+        #[arg(long, value_name = "PATH")]
+        browser: Option<PathBuf>,
+        #[command(flatten)]
+        output: OutputArgs,
+        /// The seconds the whole render may take.
+        #[arg(long, value_name = "SECONDS", default_value_t = 45)]
         timeout: u64,
         /// Allow loopback, private and other local addresses, as for a
         /// developer's own server.
@@ -110,6 +133,8 @@ enum Acquisition {
     Provided,
     /// Fetched over HTTP.
     Static,
+    /// Rendered by a browser.
+    Dynamic,
 }
 
 /// What is known about where the document came from.
@@ -128,6 +153,7 @@ enum Failure {
     Arguments(clap::Error),
     Input(io::Error),
     Fetch(FetchError),
+    Render(RenderError),
     Convert(ConvertError),
 }
 
@@ -138,6 +164,7 @@ enum Code {
     PolicyDenied,
     NetworkError,
     HttpError,
+    ProviderUnavailable,
     UnsupportedMedia,
     Timeout,
     InternalError,
@@ -150,6 +177,7 @@ impl Code {
             Self::PolicyDenied => "policy_denied",
             Self::NetworkError => "network_error",
             Self::HttpError => "http_error",
+            Self::ProviderUnavailable => "provider_unavailable",
             Self::UnsupportedMedia => "unsupported_media",
             Self::Timeout => "timeout",
             Self::InternalError => "internal_error",
@@ -160,7 +188,7 @@ impl Code {
         match self {
             Self::InvalidInput => 2,
             Self::PolicyDenied => 3,
-            Self::NetworkError | Self::HttpError => 4,
+            Self::NetworkError | Self::HttpError | Self::ProviderUnavailable => 4,
             Self::UnsupportedMedia => 5,
             Self::Timeout => 6,
             Self::InternalError => 7,
@@ -171,19 +199,33 @@ impl Code {
 impl Failure {
     const fn code(&self) -> Code {
         match self {
-            Self::Arguments(_) | Self::Input(_) | Self::Fetch(FetchError::InvalidUrl { .. }) => {
-                Code::InvalidInput
-            }
+            Self::Arguments(_)
+            | Self::Input(_)
+            | Self::Fetch(FetchError::InvalidUrl { .. })
+            | Self::Render(RenderError::InvalidUrl { .. }) => Code::InvalidInput,
             Self::Fetch(
                 FetchError::Scheme { .. }
                 | FetchError::Credentials { .. }
                 | FetchError::PrivateAddress { .. }
                 | FetchError::Downgrade { .. }
                 | FetchError::TooManyRedirects { .. },
+            )
+            | Self::Render(
+                RenderError::Scheme { .. }
+                | RenderError::Credentials { .. }
+                | RenderError::PrivateAddress { .. },
             ) => Code::PolicyDenied,
-            Self::Fetch(FetchError::Network { .. }) => Code::NetworkError,
+            Self::Fetch(FetchError::Network { .. })
+            | Self::Render(RenderError::Lookup { .. } | RenderError::NoDocument { .. }) => {
+                Code::NetworkError
+            }
             Self::Fetch(FetchError::Http { .. }) => Code::HttpError,
-            Self::Fetch(FetchError::Timeout { .. }) => Code::Timeout,
+            Self::Render(RenderError::NoBrowser { .. } | RenderError::Browser { .. }) => {
+                Code::ProviderUnavailable
+            }
+            Self::Fetch(FetchError::Timeout { .. }) | Self::Render(RenderError::Timeout { .. }) => {
+                Code::Timeout
+            }
             Self::Convert(ConvertError::UnsupportedMedia(_)) => Code::UnsupportedMedia,
             Self::Convert(ConvertError::Converter(_)) => Code::InternalError,
         }
@@ -201,7 +243,11 @@ impl Failure {
             Self::Fetch(error @ FetchError::PrivateAddress { .. }) => {
                 format!("{error}; --allow-private allows it")
             }
+            Self::Render(error @ RenderError::PrivateAddress { .. }) => {
+                format!("{error}; --allow-private allows it")
+            }
             Self::Fetch(error) => error.to_string(),
+            Self::Render(error) => error.to_string(),
             Self::Convert(error) => error.to_string(),
         }
     }
@@ -233,6 +279,20 @@ fn main() -> ExitCode {
             };
             (fetch(&url, &limits, output.options()), output.json)
         }
+        Command::Render {
+            url,
+            browser,
+            output,
+            timeout,
+            allow_private,
+        } => {
+            let limits = Limits {
+                timeout: Duration::from_secs(timeout),
+                allow_private,
+            };
+            let report = render(&url, browser.as_deref(), &limits, output.options());
+            (report, output.json)
+        }
     };
     finish(&report, json)
 }
@@ -258,6 +318,7 @@ fn refuse_arguments(error: clap::Error) -> ExitCode {
         .find_map(|argument| match argument.to_str() {
             Some("convert") => Some(Acquisition::Provided),
             Some("fetch") => Some(Acquisition::Static),
+            Some("render") => Some(Acquisition::Dynamic),
             _ => None,
         });
     let report = Report {
@@ -341,6 +402,26 @@ fn fetch(url: &str, limits: &Limits, options: Options) -> Report {
             final_url: Some(fetched.final_url),
             http_status: Some(fetched.status),
         },
+        result,
+    }
+}
+
+fn render(url: &str, browser: Option<&Path>, limits: &Limits, options: Options) -> Report {
+    let (source, result) = match webtext::render(url, browser, limits) {
+        Ok(rendered) => {
+            let result =
+                webtext::convert(&Input::from(&rendered), &options).map_err(Failure::Convert);
+            let source = Source {
+                requested_url: Some(rendered.url),
+                ..Source::default()
+            };
+            (source, result)
+        }
+        Err(error) => (Source::default(), Err(Failure::Render(error))),
+    };
+    Report {
+        acquisition: Some(Acquisition::Dynamic),
+        source,
         result,
     }
 }
