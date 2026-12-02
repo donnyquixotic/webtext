@@ -1,0 +1,104 @@
+name: Release
+
+# A release candidate tag, v0.1.0-rc.N, builds every archive, runs each one
+# on a clean runner and drafts a release. A change to this workflow builds and
+# runs the archives without drafting one.
+on:
+  push:
+    tags: ["v0.1.0-rc.*"]
+  pull_request:
+    paths: [".github/workflows/release.yml"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install musl
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Install the pinned toolchain and the target
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked -p webtext-cli --target ${{ matrix.target }}
+      - name: Archive
+        shell: bash
+        run: |
+          dir="webtext-${{ matrix.target }}"
+          mkdir "$dir"
+          cp LICENSE README.md target/${{ matrix.target }}/release/webtext${{ runner.os == 'Windows' && '.exe' || '' }} "$dir/"
+          if [ "$RUNNER_OS" = Windows ]; then 7z a "$dir.zip" "$dir"; else tar -czf "$dir.tar.gz" "$dir"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webtext-${{ matrix.target }}
+          path: webtext-${{ matrix.target }}.*
+          if-no-files-found: error
+
+  verify:
+    name: verify (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: webtext-${{ matrix.target }}
+      - name: Unpack, then run --version and one convert
+        shell: bash
+        run: |
+          dir="webtext-${{ matrix.target }}"
+          if [ "$RUNNER_OS" = Windows ]; then 7z x "$dir.zip"; else tar -xzf "$dir.tar.gz"; fi
+          "$dir/webtext" --version
+          test "$(echo '<h1>Hi</h1>' | "$dir/webtext" convert)" = "# Hi"
+
+  release:
+    name: draft the release
+    needs: verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: webtext-*
+          merge-multiple: true
+      - name: Draft the release with SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum webtext-* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes "Release candidate." webtext-* SHA256SUMS

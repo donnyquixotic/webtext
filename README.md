@@ -51,7 +51,7 @@ esac
     "representation": "converted_html"
   },
   "warnings": ["main_not_marked", "possible_js_shell"],
-  "tool": {"name": "webtext", "version": "0.0.0"}
+  "tool": {"name": "webtext", "version": "0.1.0-rc.1"}
 }
 ```
 
