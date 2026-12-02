@@ -116,7 +116,7 @@ fn a_page_is_fetched_with_the_documented_request() -> TestResult {
     let heads = server.heads();
     let head = heads.first().ok_or("no request")?.to_ascii_lowercase();
     assert!(head.starts_with("get /page http/1.1\r\n"), "{head}");
-    assert!(head.contains("\r\naccept: text/html, text/markdown;q=0.9, text/plain;q=0.5\r\n"));
+    assert!(head.contains("\r\naccept: text/html, text/plain;q=0.5\r\n"));
     assert!(head.contains("\r\naccept-encoding: gzip, br\r\n"));
     assert!(head.contains(&format!(
         "\r\nuser-agent: webtext/{}\r\n",
