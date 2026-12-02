@@ -178,8 +178,10 @@ pub fn fetch(url: &str, limits: &Limits) -> Result<Fetched, FetchError> {
             .is_redirection()
             .then(|| response.headers().get(LOCATION))
             .flatten()
-            .and_then(|location| location.to_str().ok())
-            .and_then(|location| current.join(location).ok());
+            // Bytes beyond ASCII are decoded and then percent-encoded by the
+            // join, as a browser or curl follows them.
+            .map(|location| String::from_utf8_lossy(location.as_bytes()).into_owned())
+            .and_then(|location| current.join(&location).ok());
         if let Some(next) = next {
             refuse_downgrade(&current, &next)?;
             current = next;

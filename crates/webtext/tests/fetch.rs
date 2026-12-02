@@ -155,6 +155,26 @@ fn up_to_five_redirects_are_followed_and_the_final_url_reported() -> TestResult 
 }
 
 #[test]
+fn a_redirect_beyond_ascii_is_followed_percent_encoded() -> TestResult {
+    let server = Server::start(|path, stream| {
+        if path == "/start" {
+            respond(
+                stream,
+                "301 Moved Permanently",
+                &["Location: /r\u{e9}sum\u{e9}"],
+                b"",
+            )
+        } else {
+            respond(stream, "200 OK", &["Content-Type: text/plain"], b"arrived")
+        }
+    })?;
+    let fetched = webtext::fetch(&server.url("/start"), &private_allowed())?;
+    assert_eq!(fetched.final_url.as_str(), server.url("/r%C3%A9sum%C3%A9"));
+    assert_eq!(fetched.bytes, b"arrived");
+    Ok(())
+}
+
+#[test]
 fn gzip_and_brotli_bodies_are_decompressed() -> TestResult {
     let server = Server::start(|path, stream| {
         let (encoding, body) = if path == "/gzip" {
