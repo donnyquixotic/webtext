@@ -280,6 +280,30 @@ fn markdown_is_passed_through() -> TestResult {
 }
 
 #[test]
+fn a_content_type_with_bytes_beyond_ascii_is_kept() -> TestResult {
+    let server = Server::start(|path, stream| {
+        let content_type = if path == "/text" {
+            "Content-Type: text/plain; name=\"r\u{e9}sum\u{e9}.txt\""
+        } else {
+            "Content-Type: image/png; name=\"r\u{e9}sum\u{e9}.png\""
+        };
+        respond(stream, "200 OK", &[content_type], b"<b>kept</b>")
+    })?;
+    let text = webtext::fetch(&server.url("/text"), &private_allowed())?;
+    let document = webtext::convert(&Input::from(&text), &Options::default())?;
+    assert_eq!(document.representation, Representation::PlainText);
+    assert_eq!(document.body, "<b>kept</b>");
+
+    let image = webtext::fetch(&server.url("/image"), &private_allowed())?;
+    let error = webtext::convert(&Input::from(&image), &Options::default()).unwrap_err();
+    assert!(
+        matches!(error, webtext::ConvertError::UnsupportedMedia(_)),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_private_address_is_refused_before_any_connection() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;

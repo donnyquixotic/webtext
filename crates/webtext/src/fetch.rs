@@ -191,11 +191,11 @@ pub fn fetch(url: &str, limits: &Limits) -> Result<Fetched, FetchError> {
                 status: status.as_u16(),
             });
         }
+        // A parameter may hold bytes beyond ASCII; the type is kept regardless.
         let content_type = response
             .headers()
             .get(CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .map(str::to_owned);
+            .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
         let (bytes, body_cut) =
             read_body(response.body_mut()).map_err(|error| failure(&current, error.into()))?;
         return Ok(Fetched {
