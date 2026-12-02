@@ -1,11 +1,11 @@
 name: Release
 
-# A version tag builds every archive, runs each one on a clean runner and
+# A release candidate tag, v0.1.0-rc.N, builds every archive, runs each one on a clean runner and
 # drafts a release. A change to this workflow builds and runs the archives
 # without drafting one.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v0.1.0-rc.*"]
   pull_request:
     paths: [".github/workflows/release.yml"]
 
