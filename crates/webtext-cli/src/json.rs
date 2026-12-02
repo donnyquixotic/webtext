@@ -15,7 +15,8 @@ const SCHEMA: &str = "webtext/0";
 struct Object<'a> {
     schema: &'static str,
     status: &'static str,
-    acquisition: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    acquisition: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     document: Option<DocumentObject<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,10 +75,10 @@ fn object(report: &Report) -> Object<'_> {
     let mut object = Object {
         schema: SCHEMA,
         status: "error",
-        acquisition: match report.acquisition {
+        acquisition: report.acquisition.map(|acquisition| match acquisition {
             Acquisition::Provided => "provided",
             Acquisition::Static => "static",
-        },
+        }),
         document: None,
         source: None,
         warnings: None,

@@ -6,6 +6,7 @@ use std::io::{self, Read, Write};
 use std::process::ExitCode;
 use std::time::Duration;
 
+use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use webtext::{ConvertError, Document, FetchError, Input, Limits, Options, Url, Warning};
 
@@ -96,7 +97,8 @@ impl From<ContentArg> for webtext::Content {
 /// What a command found: where the document came from, and the document or
 /// why there is none.
 struct Report {
-    acquisition: Acquisition,
+    /// Absent when the arguments name no command.
+    acquisition: Option<Acquisition>,
     source: Source,
     result: Result<Document, Failure>,
 }
@@ -123,6 +125,7 @@ struct Source {
 /// Why there is no document.
 #[derive(Debug)]
 enum Failure {
+    Arguments(clap::Error),
     Input(io::Error),
     Fetch(FetchError),
     Convert(ConvertError),
@@ -168,7 +171,9 @@ impl Code {
 impl Failure {
     const fn code(&self) -> Code {
         match self {
-            Self::Input(_) | Self::Fetch(FetchError::InvalidUrl { .. }) => Code::InvalidInput,
+            Self::Arguments(_) | Self::Input(_) | Self::Fetch(FetchError::InvalidUrl { .. }) => {
+                Code::InvalidInput
+            }
             Self::Fetch(
                 FetchError::Scheme { .. }
                 | FetchError::Credentials { .. }
@@ -186,6 +191,12 @@ impl Failure {
 
     fn message(&self) -> String {
         match self {
+            // clap's first line, without its `error: ` lead and its advice.
+            Self::Arguments(error) => {
+                let rendered = error.to_string();
+                let first = rendered.lines().next().unwrap_or_default();
+                first.strip_prefix("error: ").unwrap_or(first).to_owned()
+            }
             Self::Input(error) => format!("standard input could not be read: {error}"),
             Self::Fetch(error @ FetchError::PrivateAddress { .. }) => {
                 format!("{error}; --allow-private allows it")
@@ -197,7 +208,10 @@ impl Failure {
 }
 
 fn main() -> ExitCode {
-    let Cli { command } = Cli::parse();
+    let Cli { command } = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => return refuse_arguments(error),
+    };
     let (report, json) = match command {
         Command::Convert {
             base_url,
@@ -220,10 +234,45 @@ fn main() -> ExitCode {
             (fetch(&url, &limits, output.options()), output.json)
         }
     };
+    finish(&report, json)
+}
+
+/// Writes clap's help, version or error as clap would, unless `--json` was
+/// asked for and the arguments are wrong: then the error is the object.
+fn refuse_arguments(error: clap::Error) -> ExitCode {
+    let json = std::env::args().any(|argument| argument == "--json");
+    let shown = matches!(
+        error.kind(),
+        ErrorKind::DisplayHelp
+            | ErrorKind::DisplayVersion
+            | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+    );
+    if !json || shown {
+        // Nothing is left to report to if the standard streams are closed.
+        let _ = error.print();
+        return ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(2));
+    }
+    let acquisition = std::env::args()
+        .skip(1)
+        .find_map(|argument| match argument.as_str() {
+            "convert" => Some(Acquisition::Provided),
+            "fetch" => Some(Acquisition::Static),
+            _ => None,
+        });
+    let report = Report {
+        acquisition,
+        source: Source::default(),
+        result: Err(Failure::Arguments(error)),
+    };
+    finish(&report, true)
+}
+
+/// Writes the report and maps it to the command's exit status.
+fn finish(report: &Report, json: bool) -> ExitCode {
     let written = if json {
-        json::write(&report)
+        json::write(report)
     } else {
-        write_text(&report)
+        write_text(report)
     };
     if let Err(error) = written {
         // Nothing is left to report to if standard error is closed too.
@@ -254,7 +303,7 @@ fn convert(base_url: Option<&Url>, media_type: Option<&str>, options: Options) -
             webtext::convert(&input, &options).map_err(Failure::Convert)
         });
     Report {
-        acquisition: Acquisition::Provided,
+        acquisition: Some(Acquisition::Provided),
         source: Source {
             media_type: media_type.map(essence),
             ..Source::default()
@@ -268,7 +317,7 @@ fn fetch(url: &str, limits: &Limits, options: Options) -> Report {
         Ok(fetched) => fetched,
         Err(error) => {
             return Report {
-                acquisition: Acquisition::Static,
+                acquisition: Some(Acquisition::Static),
                 source: Source::default(),
                 result: Err(Failure::Fetch(error)),
             };
@@ -284,7 +333,7 @@ fn fetch(url: &str, limits: &Limits, options: Options) -> Report {
         })
         .map_err(Failure::Convert);
     Report {
-        acquisition: Acquisition::Static,
+        acquisition: Some(Acquisition::Static),
         source: Source {
             media_type: fetched.content_type.as_deref().map(essence),
             requested_url: Some(fetched.requested_url),
