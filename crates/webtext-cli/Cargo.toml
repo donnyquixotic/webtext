@@ -11,6 +11,8 @@ publish.workspace = true
 [[bin]]
 name = "webtext"
 path = "src/main.rs"
+# The library is also `webtext`; documenting both writes one directory.
+doc = false
 
 [dependencies]
 clap.workspace = true
