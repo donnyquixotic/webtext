@@ -18,6 +18,9 @@ ureq = { workspace = true, optional = true }
 [features]
 # Fetching one URL, within the limits of `Limits`.
 fetch = ["dep:ureq"]
+# Rendering one URL in an installed Chrome, Chromium or Edge, whose every
+# request passes fetch's address rules.
+render = ["fetch"]
 
 [dev-dependencies]
 insta.workspace = true

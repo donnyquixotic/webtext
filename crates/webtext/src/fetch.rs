@@ -31,10 +31,11 @@ const MAX_CONNECT_ADDRESSES: usize = 16;
 /// The most bytes of body kept, after decompression.
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
 
-/// The limits of one fetch.
+/// The limits of one fetch or render.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// The time the whole fetch may take, redirects and body included.
+    /// The time the whole fetch may take, redirects and body included, or
+    /// the whole render, the browser included.
     pub timeout: Duration,
     /// Whether loopback, private and other local addresses may be reached,
     /// as a developer's own server is.
@@ -307,13 +308,13 @@ impl Resolver for CheckedResolver {
             .ok_or_else(|| ureq::Error::BadUri(uri.to_string()))?;
         // The whole answer is checked, though ureq holds at most
         // `MAX_CONNECT_ADDRESSES` of its addresses to connect to.
-        let (sender, receiver) = mpsc::sync_channel(1);
-        thread::spawn(move || sender.send(host_and_port.to_socket_addrs().map(Vec::from_iter)));
-        let addresses = match receiver.recv_timeout(*timeout.after) {
-            Ok(lookup) => lookup?,
-            Err(RecvTimeoutError::Timeout) => return Err(ureq::Error::Timeout(timeout.reason)),
-            Err(RecvTimeoutError::Disconnected) => return Err(ureq::Error::HostNotFound),
-        };
+        let addresses = lookup(host_and_port, *timeout.after).map_err(|error| {
+            if error.kind() == io::ErrorKind::TimedOut {
+                ureq::Error::Timeout(timeout.reason)
+            } else {
+                error.into()
+            }
+        })?;
         if !self.allow_private
             && let Some(refused) = first_private(&addresses)
         {
@@ -330,7 +331,20 @@ impl Resolver for CheckedResolver {
     }
 }
 
-fn first_private(addresses: &[SocketAddr]) -> Option<IpAddr> {
+/// Every address a `host:port` resolves to, or `TimedOut` once `timeout`
+/// passes: the system's resolver has no time limit of its own, so it runs on
+/// a thread that is left behind when it is late.
+pub(crate) fn lookup(host_and_port: String, timeout: Duration) -> io::Result<Vec<SocketAddr>> {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    thread::spawn(move || sender.send(host_and_port.to_socket_addrs().map(Vec::from_iter)));
+    match receiver.recv_timeout(timeout) {
+        Ok(lookup) => lookup,
+        Err(RecvTimeoutError::Timeout) => Err(io::ErrorKind::TimedOut.into()),
+        Err(RecvTimeoutError::Disconnected) => Err(io::ErrorKind::NotFound.into()),
+    }
+}
+
+pub(crate) fn first_private(addresses: &[SocketAddr]) -> Option<IpAddr> {
     addresses
         .iter()
         .map(SocketAddr::ip)
