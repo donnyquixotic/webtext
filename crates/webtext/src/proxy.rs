@@ -113,8 +113,8 @@ fn serve(mut client: TcpStream, reach: Reach, lookup_timeout: Duration) -> io::R
     } else {
         return client.write_all(REFUSED);
     };
-    let Some(mut upstream) = connect(authority, path.map_or(443, |_| 80), reach, lookup_timeout)
-    else {
+    let scheme = if path.is_some() { "http" } else { "https" };
+    let Some(mut upstream) = connect(authority, scheme, reach, lookup_timeout) else {
         return client.write_all(REFUSED);
     };
     match path {
@@ -129,7 +129,9 @@ fn serve(mut client: TcpStream, reach: Reach, lookup_timeout: Duration) -> io::R
     let mut to_upstream = upstream.try_clone()?;
     thread::spawn(move || {
         io::copy(&mut reader, &mut to_upstream).ok();
-        to_upstream.shutdown(Shutdown::Write).ok();
+        // The browser is done with this exchange, or gone: the upstream side
+        // is closed too, so a server that never answers holds nothing open.
+        to_upstream.shutdown(Shutdown::Both).ok();
     });
     let copied = io::copy(&mut upstream, &mut client);
     // Shutting the socket down ends the copy the other way too; left open
@@ -142,22 +144,27 @@ fn serve(mut client: TcpStream, reach: Reach, lookup_timeout: Duration) -> io::R
 /// reach allows every one of them.
 fn connect(
     authority: &str,
-    default_port: u16,
+    scheme: &str,
     reach: Reach,
     lookup_timeout: Duration,
 ) -> Option<TcpStream> {
-    // The `url` crate splits the host from the port, brackets and all.
-    let parsed = Url::parse(&format!("http://{authority}")).ok()?;
-    let host_and_port = format!(
-        "{}:{}",
-        parsed.host_str()?,
-        parsed.port().unwrap_or(default_port)
-    );
-    let addresses = lookup(host_and_port, lookup_timeout).ok()?;
+    let addresses = lookup(host_and_port(authority, scheme)?, lookup_timeout).ok()?;
     if addresses.is_empty() || !reach.allows(&addresses) {
         return None;
     }
     TcpStream::connect(addresses.as_slice()).ok()
+}
+
+/// `authority` with its port, or the scheme's: `http` for a plain request,
+/// `https` for a `CONNECT`. The `url` crate splits the host from the port,
+/// brackets and all.
+fn host_and_port(authority: &str, scheme: &str) -> Option<String> {
+    let parsed = Url::parse(&format!("{scheme}://{authority}")).ok()?;
+    Some(format!(
+        "{}:{}",
+        parsed.host_str()?,
+        parsed.port_or_known_default()?
+    ))
 }
 
 #[cfg(test)]
@@ -212,6 +219,45 @@ mod tests {
         )?;
         assert_eq!(answer.as_bytes(), REFUSED);
         assert!(nothing_arrived(&listener));
+        Ok(())
+    }
+
+    #[test]
+    fn a_target_keeps_its_own_port_and_otherwise_takes_its_schemes() {
+        assert_eq!(
+            host_and_port("example.com:80", "https").as_deref(),
+            Some("example.com:80")
+        );
+        assert_eq!(
+            host_and_port("example.com:443", "https").as_deref(),
+            Some("example.com:443")
+        );
+        assert_eq!(
+            host_and_port("example.com", "http").as_deref(),
+            Some("example.com:80")
+        );
+        assert_eq!(
+            host_and_port("[::1]:8080", "http").as_deref(),
+            Some("[::1]:8080")
+        );
+    }
+
+    #[test]
+    fn a_browser_done_with_an_unanswered_request_ends_the_exchange() -> io::Result<()> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let address = listener.local_addr()?;
+        let proxy = Proxy::start(Reach::Only(address), LOOKUP)?;
+        let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, proxy.port()))?;
+        write!(
+            client,
+            "GET http://{address}/ HTTP/1.1\r\nHost: {address}\r\n\r\n"
+        )?;
+        // The server takes the connection and never answers.
+        let (_upstream, _) = listener.accept()?;
+        client.shutdown(Shutdown::Write)?;
+        client.set_read_timeout(Some(Duration::from_secs(5)))?;
+        let mut rest = [0; 1];
+        assert_eq!(client.read(&mut rest)?, 0, "the exchange stayed open");
         Ok(())
     }
 

@@ -9,6 +9,7 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 use std::{env, process};
@@ -21,8 +22,8 @@ use crate::{Input, Limits};
 
 /// How often a running browser is checked for having exited.
 const POLL: Duration = Duration::from_millis(50);
-/// How long a profile's removal is retried while the browser's processes exit.
-const PROFILE_REMOVAL: Duration = Duration::from_secs(5);
+/// How long a killed browser's own processes are given to follow it.
+const SETTLE: Duration = Duration::from_secs(5);
 
 /// A page's DOM after its scripts ran, ready to convert.
 #[derive(Clone, Debug)]
@@ -47,7 +48,7 @@ impl<'a> From<&'a Rendered> for Input<'a> {
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
     /// The URL does not parse.
-    #[error("{url} is not a URL: {source}")]
+    #[error("{url:?} is not a URL: {source}")]
     InvalidUrl {
         /// The text given as a URL.
         url: String,
@@ -284,10 +285,13 @@ fn flags(profile: &Path, proxy_port: u16) -> Vec<OsString> {
 /// passed first and it was killed.
 fn finish(mut child: Child, deadline: Instant) -> io::Result<Option<Vec<u8>>> {
     let mut stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
-    // Read alongside, so a large DOM never fills the pipe and stalls the browser.
-    let reader = thread::spawn(move || {
+    // Read alongside, so a large DOM never fills the pipe and stalls the
+    // browser. Every process the browser starts holds this output open, so
+    // its end means all of them have exited.
+    let (sender, output) = mpsc::sync_channel(1);
+    thread::spawn(move || {
         let mut dom = Vec::new();
-        stdout.read_to_end(&mut dom).map(|_| dom)
+        sender.send(stdout.read_to_end(&mut dom).map(|_| dom)).ok();
     });
     let status = loop {
         match child.try_wait() {
@@ -297,13 +301,14 @@ fn finish(mut child: Child, deadline: Instant) -> io::Result<Option<Vec<u8>>> {
                 // Late, or unable to tell: either way the browser is stopped.
                 child.kill().ok();
                 child.wait()?;
+                output.recv_timeout(SETTLE).ok();
                 outcome?;
                 return Ok(None);
             }
         }
     };
-    let dom = reader
-        .join()
+    let dom = output
+        .recv()
         .map_err(|_| io::Error::other("reading the browser's output failed"))??;
     if !status.success() {
         return Err(io::Error::other(format!("it exited with {status}")));
@@ -322,6 +327,7 @@ impl Profile {
             process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
+        #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix sets a mode"))]
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -334,15 +340,7 @@ impl Profile {
 
 impl Drop for Profile {
     fn drop(&mut self) {
-        // A killed browser's own processes outlive it for a moment and may
-        // still be writing here, so removal is tried until they are gone.
-        let until = Instant::now() + PROFILE_REMOVAL;
-        while fs::remove_dir_all(&self.0)
-            .is_err_and(|error| error.kind() != io::ErrorKind::NotFound)
-            && Instant::now() < until
-        {
-            thread::sleep(POLL);
-        }
+        fs::remove_dir_all(&self.0).ok();
     }
 }
 
@@ -403,11 +401,15 @@ mod tests {
         )
     }
 
-    fn limits(timeout: Duration) -> Limits {
-        Limits {
+    /// Renders the page served at `page`, letting the browser reach that
+    /// address and nothing else: neither the loopback listeners a test
+    /// watches nor the public network.
+    fn render_page(page: SocketAddr, timeout: Duration) -> Result<Rendered, RenderError> {
+        let limits = Limits {
             timeout,
             allow_private: true,
-        }
+        };
+        render_within(&format!("http://{page}/"), None, &limits, Reach::Only(page))
     }
 
     /// Whether this machine has no browser, said on standard error.
@@ -452,13 +454,16 @@ mod tests {
     }
 
     #[test]
+    fn an_invalid_url_is_quoted_in_the_error() {
+        let error = render("\u{1b}[31mred", None, &Limits::default()).unwrap_err();
+        assert!(matches!(error, RenderError::InvalidUrl { .. }));
+        assert!(!error.to_string().chars().any(char::is_control));
+    }
+
+    #[test]
     fn a_static_page_renders() -> TestResult {
         let page = serve(STATIC.to_owned())?;
-        let result = render(
-            &format!("http://{page}/"),
-            None,
-            &limits(Duration::from_secs(30)),
-        );
+        let result = render_page(page, Duration::from_secs(30));
         if skipped(&result) {
             return Ok(());
         }
@@ -471,11 +476,7 @@ mod tests {
     #[test]
     fn a_page_built_by_script_renders_what_the_script_built() -> TestResult {
         let page = serve(SHELL.to_owned())?;
-        let result = render(
-            &format!("http://{page}/"),
-            None,
-            &limits(Duration::from_secs(30)),
-        );
+        let result = render_page(page, Duration::from_secs(30));
         if skipped(&result) {
             return Ok(());
         }
@@ -493,11 +494,7 @@ mod tests {
     #[test]
     fn a_page_that_never_settles_times_out_and_leaves_nothing_behind() -> TestResult {
         let page = serve(ENDLESS.to_owned())?;
-        let result = render(
-            &format!("http://{page}/"),
-            None,
-            &limits(Duration::from_secs(5)),
-        );
+        let result = render_page(page, Duration::from_secs(5));
         if skipped(&result) {
             return Ok(());
         }
@@ -516,14 +513,7 @@ mod tests {
             .replace("TCP", &tcp.local_addr()?.port().to_string())
             .replace("UDP", &udp.local_addr()?.port().to_string());
         let page = serve(reaching)?;
-        // Page and canaries share the loopback address, so the proxy is
-        // narrowed to the page's own address.
-        let result = render_within(
-            &format!("http://{page}/"),
-            None,
-            &limits(Duration::from_secs(30)),
-            Reach::Only(page),
-        );
+        let result = render_page(page, Duration::from_secs(30));
         if skipped(&result) {
             return Ok(());
         }
