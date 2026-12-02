@@ -12,12 +12,18 @@ mod links;
 mod output;
 #[cfg(feature = "fetch")]
 mod policy;
+#[cfg(feature = "render")]
+mod proxy;
+#[cfg(feature = "render")]
+mod render;
 mod table;
 
 use std::fmt;
 
 #[cfg(feature = "fetch")]
 pub use fetch::{FetchError, Fetched, Limits, fetch};
+#[cfg(feature = "render")]
+pub use render::{RenderError, Rendered, render};
 pub use url::Url;
 
 /// One document to convert, as bytes with what is known about them.
