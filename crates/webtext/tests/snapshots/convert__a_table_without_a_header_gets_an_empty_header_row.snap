@@ -6,10 +6,7 @@ title: Some("Front page")
 content: Some(Main)
 warnings: []
 
-[First story](/item?id=1)
-
-12 points
-
-[Second story](/item?id=2)
-
-8 points
+|  |  |
+| --- | --- |
+| [First story](/item?id=1) | 12 points |
+| [Second story](/item?id=2) | 8 points |

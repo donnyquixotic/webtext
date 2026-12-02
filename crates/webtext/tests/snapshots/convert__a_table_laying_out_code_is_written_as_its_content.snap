@@ -1,0 +1,17 @@
+---
+source: crates/webtext/tests/convert.rs
+expression: "snapshot(\"table_laid_out\", Content::Main)?"
+---
+title: Some("Listing")
+content: Some(Main)
+warnings: []
+
+```
+1
+2
+```
+
+```
+let a = 1;
+let b = 2;
+```

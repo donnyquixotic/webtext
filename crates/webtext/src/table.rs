@@ -1,5 +1,4 @@
-//! Tables with a header row, as GFM pipe tables that keep every cell in its
-//! column.
+//! Tables as GFM pipe tables that keep every cell in its column.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,8 +11,8 @@ use crate::html::{children, is};
 /// The widest `colspan` a browser honours.
 const MAX_COLSPAN: usize = 1000;
 
-/// Writes a table that has a `th` or `thead` as a pipe table; any other
-/// table is the converter's, written as its content.
+/// Writes a table as a pipe table, except a table in a cell or a laid-out
+/// table, which are the converter's, written as their content.
 pub(crate) struct Tables {
     /// Set when a written table had a spanning cell or a table in a cell.
     pub(crate) complex: Arc<AtomicBool>,
@@ -29,7 +28,14 @@ impl ElementHandler for Tables {
                 .iter()
                 .flatten()
                 .any(|row| children(row).any(|cell| is(&cell, "th")));
-        if nested || !has_header {
+        // A table without a header that holds code or another table lays a
+        // page out rather than tabulating it.
+        let laid_out = !has_header
+            && groups.iter().flatten().any(|row| {
+                row.find(|node| is(node, "pre") || is(node, "table"))
+                    .is_some()
+            });
+        if nested || laid_out {
             return handlers.fallback(element);
         }
         let mut grid = Vec::new();
@@ -41,7 +47,15 @@ impl ElementHandler for Tables {
             }
         }
         let width = grid.iter().map(Vec::len).max().unwrap_or_default();
-        let (header, body) = grid.split_first()?;
+        if width == 0 {
+            return None;
+        }
+        // Without a header every row is a body row, under an empty header row.
+        let (header, body) = if has_header {
+            grid.split_first()?
+        } else {
+            (&Vec::new(), grid.as_slice())
+        };
         let mut markdown = String::from("\n\n");
         for caption in children(table).filter(|child| is(child, "caption")) {
             let text = handlers.walk_children_content(&caption, Context::BLOCK);
