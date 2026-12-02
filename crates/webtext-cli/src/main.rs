@@ -12,7 +12,7 @@ use webtext::{ConvertError, Document, FetchError, Input, Limits, Options, Url, W
 
 /// Web documents as Markdown.
 #[derive(Parser)]
-#[command(version, about)]
+#[command(name = "webtext", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
