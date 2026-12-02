@@ -5,14 +5,14 @@
 //! request receives, for the baselines. `cargo run --release -- run` converts
 //! every page with webtext (`main` and `full`) and each baseline at its
 //! defaults, and reports the facts found, the output size and any script or
-//! style text that leaked.
+//! style text that leaked. `cargo run --release -- misses` lists each fact
+//! webtext `main` misses.
 
 use std::error::Error;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use webtext::{Content, Input, Limits, Options, Url};
 
@@ -63,7 +63,7 @@ fn main() -> Result<()> {
         Some("fetch") => fetch(&corpus),
         Some("run") => run(&corpus),
         Some("misses") => misses(&corpus),
-        _ => Err("usage: webtext-bench fetch | run".into()),
+        _ => Err("usage: webtext-bench fetch | run | misses".into()),
     }
 }
 
@@ -121,7 +121,6 @@ struct Outcome {
 }
 
 fn run(corpus: &[Page]) -> Result<()> {
-    let block = Regex::new(r"(?is)<(script|style)\b[^>]*>(.*?)</(script|style)\s*>")?;
     let mut totals: [(usize, Vec<usize>, usize); TOOLS.len()] =
         std::array::from_fn(|_| (0, Vec::new(), 0));
     // The same facts, split by whether webtext converted HTML or was served Markdown or text.
@@ -133,7 +132,7 @@ fn run(corpus: &[Page]) -> Result<()> {
     for page in corpus {
         let path = Path::new(PAGES).join(&page.id);
         let html = String::from_utf8_lossy(&fs::read(path.with_extension("html"))?).into_owned();
-        let hidden = hidden_lines(&block, &html);
+        let hidden = hidden_lines(&html)?;
         let outputs = outputs(&path, &html)?;
         all_facts += page.facts.len();
         let meta: Fetched = serde_json::from_slice(&fs::read(path.with_extension("json"))?)?;
@@ -150,7 +149,7 @@ fn run(corpus: &[Page]) -> Result<()> {
             let outcome = Outcome {
                 facts: page.facts.iter().filter(|fact| found(fact, output)).count(),
                 bytes: output.len(),
-                leaked: hidden.iter().any(|line| output.contains(line.as_str())),
+                leaked: leaked(&hidden, output),
             };
             totals[index].0 += outcome.facts;
             by_input[served][index] += outcome.facts;
@@ -177,7 +176,7 @@ fn run(corpus: &[Page]) -> Result<()> {
     println!("| --- | --- | --- | --- | --- |");
     for (tool, (facts, mut bytes, leaks)) in TOOLS.iter().zip(totals) {
         bytes.sort_unstable();
-        let median = bytes.get(bytes.len() / 2).copied().unwrap_or_default();
+        let median = median(&bytes);
         let share = facts as f64 * 100.0 / all_facts as f64;
         println!("| {tool} | {facts}/{all_facts} | {share:.1}% | {median} | {leaks} |");
     }
@@ -228,20 +227,49 @@ fn outputs(path: &Path, html: &str) -> Result<Vec<String>> {
     Ok(outputs)
 }
 
-/// Lines of script and style text long enough that finding one in an output
-/// means it leaked.
-fn hidden_lines(block: &Regex, html: &str) -> Vec<String> {
-    block
-        .captures_iter(html)
-        .filter_map(|captures| captures.get(2))
-        .flat_map(|text| {
-            text.as_str()
-                .lines()
-                .map(str::trim)
-                .filter(|line| line.len() >= 40)
-        })
-        .map(str::to_owned)
-        .collect()
+/// Lines of script and style text the page shows nowhere else, so that
+/// finding one in an output means it leaked. A line needs a letter or digit:
+/// punctuation alone could be the output's own Markdown.
+fn hidden_lines(html: &str) -> Result<Vec<String>> {
+    let tree = htmd::HtmlToMarkdown::new().html_to_tree(html)?;
+    let (mut hidden, mut shown) = (String::new(), String::new());
+    tree.root().find(|node| {
+        if let Some(text) = node.text() {
+            let code = node
+                .parent()
+                .is_some_and(|parent| matches!(parent.tag_name(), Some("script" | "style")));
+            // Highlighted code splits a line into a node per token, so shown
+            // text joins without a break; each script is one node.
+            if code {
+                hidden.push_str(&text);
+                hidden.push('\n');
+            } else {
+                shown.push_str(&text);
+            }
+        }
+        false
+    });
+    let shown = normalize(&shown);
+    Ok(hidden
+        .lines()
+        .map(|line| normalize(line.trim()))
+        .filter(|line| line.chars().any(char::is_alphanumeric) && !shown.contains(line.as_str()))
+        .collect())
+}
+
+/// Whether the output holds a hidden line, read past its Markdown escapes.
+fn leaked(hidden: &[String], output: &str) -> bool {
+    let output = normalize(output);
+    hidden.iter().any(|line| output.contains(line.as_str()))
+}
+
+/// The median of sorted sizes: the mean of the middle two for an even count.
+fn median(sorted: &[usize]) -> usize {
+    match sorted.len() {
+        0 => 0,
+        len if len % 2 == 0 => (sorted[len / 2 - 1] + sorted[len / 2]) / 2,
+        len => sorted[len / 2],
+    }
 }
 
 fn found(fact: &Fact, output: &str) -> bool {
@@ -256,13 +284,21 @@ fn found(fact: &Fact, output: &str) -> bool {
         }
         Fact::Row(label, cell) => {
             let (label, cell) = (normalize(label), normalize(cell));
+            // The cell must match outside the label, which may contain it.
             output
                 .lines()
-                .any(|line| line.contains(&label) && line.contains(&cell))
+                .any(|line| line.contains(&label) && line.replacen(&label, "", 1).contains(&cell))
         }
-        Fact::Link(target) => ["(", "<", "]: "]
-            .iter()
-            .any(|lead| output.contains(&format!("{lead}{target}"))),
+        // The destination must end where the target does.
+        Fact::Link(target) => ["(", "<", "]: "].iter().any(|lead| {
+            let destination = format!("{lead}{target}");
+            output.match_indices(&destination).any(|(at, _)| {
+                output[at + destination.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|next| matches!(next, ')' | '>' | ' ' | '\n'))
+            })
+        }),
     }
 }
 
@@ -314,5 +350,49 @@ fn describe(fact: &Fact) -> String {
         Fact::Heading(text) => format!("heading {text:?}"),
         Fact::Row(label, cell) => format!("row {label:?} {cell:?}"),
         Fact::Link(target) => format!("link {target}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_row_needs_its_cell_outside_the_label() {
+        let fact = Fact::Row("BLOB no datatype specified".into(), "BLOB".into());
+        assert!(!found(&fact, "| BLOB no datatype specified | |"));
+        assert!(found(&fact, "| BLOB no datatype specified | BLOB |"));
+    }
+
+    #[test]
+    fn a_link_needs_its_whole_destination() {
+        let fact = Fact::Link("https://example.com/index.html".into());
+        assert!(!found(&fact, "[a](https://example.com/index.html.bak)"));
+        assert!(found(&fact, "[a](https://example.com/index.html)"));
+        assert!(found(&fact, "[a]: https://example.com/index.html"));
+    }
+
+    #[test]
+    fn a_short_or_escaped_script_line_is_a_leak() -> Result<()> {
+        let hidden = hidden_lines("<p>Text.</p><script>alert(1)\nlet a_b = 1;</script>")?;
+        assert!(leaked(&hidden, "Text.\n\nalert(1)"));
+        assert!(leaked(&hidden, "Text.\n\nlet a\\_b = 1;"));
+        assert!(!leaked(&hidden, "Text."));
+        Ok(())
+    }
+
+    #[test]
+    fn script_text_the_page_also_shows_is_not_a_leak() -> Result<()> {
+        let hidden = hidden_lines(
+            "<pre><span>}</span> <span>else</span> {</pre><script>} else {\n})();</script>",
+        )?;
+        assert!(hidden.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn an_even_count_has_the_mean_of_the_middle_two_as_median() {
+        assert_eq!(median(&[1, 2, 4, 9]), 3);
+        assert_eq!(median(&[1, 2, 9]), 2);
     }
 }

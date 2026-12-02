@@ -20,8 +20,6 @@ ureq = "3.5.2"
 # The corpus file.
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-# Finding script and style text in a page.
-regex = "1"
 
 [package.metadata.cargo-machete]
 # fast_html2md's library is named html2md.
