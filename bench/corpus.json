@@ -1,0 +1,917 @@
+[
+  {
+    "id": "rust-book-data-types",
+    "group": "reference",
+    "url": "https://doc.rust-lang.org/book/ch03-02-data-types.html",
+    "facts": [
+      {
+        "heading": "Data Types"
+      },
+      {
+        "heading": "Scalar Types"
+      },
+      {
+        "code": "let heart_eyed_cat = '😻';"
+      },
+      {
+        "row": [
+          "Length",
+          "Signed"
+        ]
+      },
+      {
+        "row": [
+          "Architecture-dependent",
+          "isize"
+        ]
+      },
+      {
+        "link": "https://en.wikipedia.org/wiki/Two%27s_complement"
+      },
+      {
+        "link": "https://doc.rust-lang.org/book/appendix-02-operators.html"
+      }
+    ]
+  },
+  {
+    "id": "python-json",
+    "group": "reference",
+    "url": "https://docs.python.org/3/library/json.html",
+    "facts": [
+      {
+        "heading": "json — JSON encoder and decoder"
+      },
+      {
+        "heading": "Infinite and NaN Number Values"
+      },
+      {
+        "code": ">>> import json"
+      },
+      {
+        "code": ">>> json.loads('{\"name\": \"point\", \"coords\": [1, 2]}',"
+      },
+      {
+        "row": [
+          "JSON",
+          "Python"
+        ]
+      },
+      {
+        "row": [
+          "null",
+          "None"
+        ]
+      },
+      {
+        "link": "https://github.com/python/cpython/tree/3.15/Lib/json/__init__.py"
+      },
+      {
+        "link": "https://ecma-international.org/publications-and-standards/standards/ecma-404/"
+      }
+    ]
+  },
+  {
+    "id": "mdn-array-map",
+    "group": "reference",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/map",
+    "facts": [
+      {
+        "heading": "Array.prototype.map()"
+      },
+      {
+        "code": "const array = [1, 4, 9, 16];"
+      },
+      {
+        "code": "console.log(withTax); // [6, 18, 30]"
+      },
+      {
+        "link": "https://developer.mozilla.org/en-US/docs/Glossary/Baseline/Compatibility"
+      },
+      {
+        "link": "https://wirfs-brock.com/allen/posts/166"
+      },
+      {
+        "link": "https://www.npmjs.com/package/array.prototype.map"
+      }
+    ]
+  },
+  {
+    "id": "go-strings",
+    "group": "reference",
+    "url": "https://pkg.go.dev/strings",
+    "facts": [
+      {
+        "heading": "Documentation"
+      },
+      {
+        "heading": "Examples"
+      },
+      {
+        "heading": "Functions"
+      },
+      {
+        "code": "func Clone(s string) string"
+      },
+      {
+        "code": "func Lines(s string) iter.Seq[string]"
+      },
+      {
+        "link": "https://blog.golang.org/strings"
+      },
+      {
+        "link": "https://cs.opensource.google/go/go/+/go1.27.4:src/strings"
+      },
+      {
+        "link": "https://cs.opensource.google/go/go/+/go1.27.4:src/strings/iter.go"
+      }
+    ]
+  },
+  {
+    "id": "postgres-select",
+    "group": "reference",
+    "url": "https://www.postgresql.org/docs/current/sql-select.html",
+    "facts": [
+      {
+        "heading": "SELECT"
+      },
+      {
+        "heading": "The Locking Clause"
+      },
+      {
+        "code": "[ WITH [ RECURSIVE ] with_query [, ...] ]"
+      },
+      {
+        "code": "Action   | 07:34"
+      },
+      {
+        "code": "SELECT [ ALL | DISTINCT [ ON ( expression [, ...] ) ] ]"
+      }
+    ]
+  },
+  {
+    "id": "docsrs-serde-json",
+    "group": "reference",
+    "url": "https://docs.rs/serde_json/latest/serde_json/",
+    "facts": [
+      {
+        "heading": "Crate serde_json"
+      },
+      {
+        "heading": "Constructing JSON values"
+      },
+      {
+        "heading": "Macros"
+      },
+      {
+        "code": "\"name\": \"John Doe\","
+      },
+      {
+        "code": "// now we are asking it for a Person as output."
+      },
+      {
+        "link": "https://docs.rs/serde_json/latest/serde_json/enum.Value.html"
+      },
+      {
+        "link": "https://github.com/rust-embedded-community/serde-json-core"
+      },
+      {
+        "link": "https://docs.rs/serde_json/latest/serde_json/struct.Number.html"
+      }
+    ]
+  },
+  {
+    "id": "sqlite-datatypes",
+    "group": "tables",
+    "url": "https://www.sqlite.org/datatype3.html",
+    "facts": [
+      {
+        "heading": "Datatypes In SQLite"
+      },
+      {
+        "heading": "Column Affinity Behavior Example"
+      },
+      {
+        "code": "CREATE TABLE t1(a INT, b VARCHAR(10));"
+      },
+      {
+        "code": "-- storage class INTEGER which are always less than the TEXT values"
+      },
+      {
+        "row": [
+          "BLOB no datatype specified",
+          "BLOB"
+        ]
+      },
+      {
+        "row": [
+          "REAL DOUBLE DOUBLE PRECISION FLOAT",
+          "REAL"
+        ]
+      },
+      {
+        "link": "https://www.sqlite.org/index.html"
+      },
+      {
+        "link": "https://www.sqlite.org/c3ref/stmt.html"
+      }
+    ]
+  },
+  {
+    "id": "mdn-html-elements",
+    "group": "tables",
+    "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements",
+    "facts": [
+      {
+        "heading": "HTML elements reference"
+      },
+      {
+        "row": [
+          "Element",
+          "Description"
+        ]
+      },
+      {
+        "row": [
+          "<img>",
+          "Embeds an image into the document."
+        ]
+      },
+      {
+        "link": "https://developer.mozilla.org/en-US/docs/Glossary/HTML"
+      },
+      {
+        "link": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/code"
+      },
+      {
+        "link": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/table"
+      }
+    ]
+  },
+  {
+    "id": "python-functions",
+    "group": "tables",
+    "url": "https://docs.python.org/3/library/functions.html",
+    "facts": [
+      {
+        "heading": "Built-in functions"
+      },
+      {
+        "code": "def all(iterable):"
+      },
+      {
+        "code": "process_block(block)"
+      },
+      {
+        "row": [
+          "Character",
+          "Meaning"
+        ]
+      },
+      {
+        "row": [
+          "'b'",
+          "binary mode"
+        ]
+      },
+      {
+        "link": "https://peps.python.org/pep-0709/"
+      },
+      {
+        "link": "https://peps.python.org/pep-0008/"
+      }
+    ]
+  },
+  {
+    "id": "postgres-numeric",
+    "group": "tables",
+    "url": "https://www.postgresql.org/docs/current/datatype-numeric.html",
+    "facts": [
+      {
+        "heading": "8.1. Numeric Types"
+      },
+      {
+        "heading": "Note"
+      },
+      {
+        "code": "NUMERIC(precision, scale)"
+      },
+      {
+        "code": "-2.5 |        -3 |        -2"
+      },
+      {
+        "row": [
+          "numeric",
+          "variable"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "nginx-core",
+    "group": "tables",
+    "url": "https://nginx.org/en/docs/http/ngx_http_core_module.html",
+    "facts": [
+      {
+        "heading": "Module ngx_http_core_module"
+      },
+      {
+        "code": "absolute_redirect on;"
+      },
+      {
+        "code": "location $arg_pred {"
+      },
+      {
+        "row": [
+          "Syntax:",
+          "absolute_redirect on | off;"
+        ]
+      },
+      {
+        "row": [
+          "Syntax:",
+          "log_not_found on | off;"
+        ]
+      },
+      {
+        "link": "https://nginx.org/en/docs/http/ngx_http_access_module.html"
+      }
+    ]
+  },
+  {
+    "id": "wikipedia-browsers",
+    "group": "tables",
+    "url": "https://en.wikipedia.org/wiki/Comparison_of_web_browsers",
+    "facts": [
+      {
+        "heading": "General information"
+      },
+      {
+        "heading": "Accessibility features (continued)"
+      },
+      {
+        "heading": "Protocol support"
+      },
+      {
+        "row": [
+          "Browser",
+          "Developer"
+        ]
+      },
+      {
+        "row": [
+          "Firefox ESR",
+          "Yes"
+        ]
+      },
+      {
+        "link": "https://en.wikipedia.org/wiki/Channel_Definition_Format"
+      },
+      {
+        "link": "https://technet.microsoft.com/en-us/library/cc766285.aspx"
+      }
+    ]
+  },
+  {
+    "id": "wikipedia-rust",
+    "group": "articles",
+    "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+    "facts": [
+      {
+        "heading": "History"
+      },
+      {
+        "heading": "Safety"
+      },
+      {
+        "code": "println!(\"Hello, World!\");"
+      },
+      {
+        "code": "print_string(&s); // s borrowed by print_string"
+      },
+      {
+        "row": [
+          "Chairperson",
+          "Shane Miller"
+        ]
+      },
+      {
+        "link": "https://en.wikipedia.org/wiki/Programming_paradigm"
+      },
+      {
+        "link": "https://www.infoq.com/presentations/rust-borrow-checker/"
+      }
+    ]
+  },
+  {
+    "id": "rfc-8259",
+    "group": "articles",
+    "url": "https://www.rfc-editor.org/rfc/rfc8259.html",
+    "facts": [
+      {
+        "code": "Internet Engineering Task Force (IETF)                      T. Bray, Ed."
+      },
+      {
+        "code": "quotation marks, except for the characters that MUST be escaped:"
+      },
+      {
+        "link": "https://www.rfc-editor.org/rfc/rfc7159"
+      },
+      {
+        "link": "https://www.rfc-editor.org/rfc/rfc5234"
+      },
+      {
+        "link": "http://www.ecma-international.org/publications/files/"
+      }
+    ]
+  },
+  {
+    "id": "rust-1-85",
+    "group": "articles",
+    "url": "https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/",
+    "facts": [
+      {
+        "heading": "What's in 1.85.0 stable"
+      },
+      {
+        "heading": "Hiding trait implementations from diagnostics"
+      },
+      {
+        "heading": "Stabilized APIs"
+      },
+      {
+        "code": "$ rustup update stable"
+      },
+      {
+        "code": "--> src/main.rs:9:29"
+      },
+      {
+        "link": "https://www.rust-lang.org/install.html"
+      },
+      {
+        "link": "https://doc.rust-lang.org/edition-guide/rust-2024/macro-fragment-specifiers.html"
+      },
+      {
+        "link": "https://doc.rust-lang.org/edition-guide/rust-2024/rustfmt-formatting-fixes.html"
+      }
+    ]
+  },
+  {
+    "id": "fowler-microservices",
+    "group": "articles",
+    "url": "https://martinfowler.com/articles/microservices.html",
+    "facts": [
+      {
+        "heading": "Microservices"
+      },
+      {
+        "heading": "Componentization via Services"
+      },
+      {
+        "heading": "Decentralized Governance"
+      },
+      {
+        "heading": "Evolutionary Design"
+      },
+      {
+        "link": "https://twitter.com/boicy"
+      },
+      {
+        "link": "https://code.google.com/p/protobuf/"
+      },
+      {
+        "link": "https://gds.blog.gov.uk/"
+      },
+      {
+        "link": "https://pages.apigee.com/web-api-design-ebook.html"
+      }
+    ]
+  },
+  {
+    "id": "go-loopvar",
+    "group": "articles",
+    "url": "https://go.dev/blog/loopvar-preview",
+    "facts": [
+      {
+        "heading": "The Problem"
+      },
+      {
+        "heading": "Previewing The Fix"
+      },
+      {
+        "code": "func main() {"
+      },
+      {
+        "code": "return nil, err"
+      },
+      {
+        "link": "https://go.dev/play/p/YchKkkA1ETH"
+      },
+      {
+        "link": "https://go.dev/wiki/LoopvarExperiment"
+      }
+    ]
+  },
+  {
+    "id": "cloudflare-pingora",
+    "group": "articles",
+    "url": "https://blog.cloudflare.com/how-we-built-pingora-the-proxy-that-connects-cloudflare-to-the-internet/",
+    "facts": [
+      {
+        "heading": "Introduction"
+      },
+      {
+        "heading": "Some types of functionality are difficult to add"
+      },
+      {
+        "heading": "Pingora is faster in production"
+      },
+      {
+        "heading": "Safer"
+      },
+      {
+        "link": "https://www.rust-lang.org/"
+      },
+      {
+        "link": "https://blog.cloudflare.com/how-we-scaled-nginx-and-saved-the-world-54-years-every-day/"
+      },
+      {
+        "link": "https://en.wikipedia.org/wiki/Work_stealing"
+      },
+      {
+        "link": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/fastest/lua.html"
+      }
+    ]
+  },
+  {
+    "id": "github-ripgrep",
+    "group": "navigation",
+    "url": "https://github.com/BurntSushi/ripgrep",
+    "facts": [
+      {
+        "heading": "Running tests"
+      },
+      {
+        "code": "brew install ripgrep"
+      },
+      {
+        "code": "sudo pkg install ripgrep"
+      },
+      {
+        "row": [
+          "Tool",
+          "Command"
+        ]
+      },
+      {
+        "row": [
+          "ugrep",
+          "ugrep -w 'Sherlock [A-Z]\\w+'"
+        ]
+      },
+      {
+        "link": "https://docs.rs/regex/1/regex/struct.RegexSet.html"
+      }
+    ]
+  },
+  {
+    "id": "tokio-spawning",
+    "group": "navigation",
+    "url": "https://tokio.rs/tokio/tutorial/spawning",
+    "facts": [
+      {
+        "heading": "Spawning"
+      },
+      {
+        "heading": "Concurrency"
+      },
+      {
+        "heading": "'static bound"
+      },
+      {
+        "code": "$ mkdir -p examples"
+      },
+      {
+        "code": "use tokio::task::yield_now;"
+      },
+      {
+        "link": "https://docs.rs/tokio/1/tokio/net/struct.TcpListener.html"
+      },
+      {
+        "link": "https://github.com/tokio-rs/website/blob/master/tutorial-code/spawning/src/main.rs"
+      },
+      {
+        "link": "https://tokio.rs/tokio/tutorial/shared-state"
+      }
+    ]
+  },
+  {
+    "id": "ms-learn-iteration",
+    "group": "navigation",
+    "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/iteration-statements",
+    "facts": [
+      {
+        "heading": "Iteration statements - for, foreach, do, and while"
+      },
+      {
+        "heading": "await foreach"
+      },
+      {
+        "heading": "C# language specification"
+      },
+      {
+        "code": "for (int i = 0; i < 3; i++)"
+      },
+      {
+        "code": "int num = 0;"
+      },
+      {
+        "link": "https://github.com/dotnet/docs/blob/main/docs/csharp/language-reference/statements/iteration-statements.md"
+      },
+      {
+        "link": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/extension-methods"
+      },
+      {
+        "link": "https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/generate-consume-asynchronous-stream"
+      }
+    ]
+  },
+  {
+    "id": "kubernetes-pods",
+    "group": "navigation",
+    "url": "https://kubernetes.io/docs/concepts/workloads/pods/",
+    "facts": [
+      {
+        "heading": "Pods"
+      },
+      {
+        "heading": "Specifying a scheduling group"
+      },
+      {
+        "heading": "Pod networking"
+      },
+      {
+        "code": "apiVersion: v1"
+      },
+      {
+        "code": "restartPolicy: OnFailure"
+      },
+      {
+        "link": "https://kubernetes.io/docs/concepts/containers/"
+      },
+      {
+        "link": "https://kubernetes.io/docs/concepts/workloads/podgroup-api/"
+      },
+      {
+        "link": "https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/"
+      }
+    ]
+  },
+  {
+    "id": "aws-s3-buckets",
+    "group": "navigation",
+    "url": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingBucket.html",
+    "facts": [
+      {
+        "heading": "General purpose buckets overview"
+      },
+      {
+        "heading": "Managing public access to general purpose buckets"
+      },
+      {
+        "code": "s3:GetAccountPublicAccessBlock"
+      },
+      {
+        "code": "s3:GetBucketLocation"
+      },
+      {
+        "row": [
+          "Subresource",
+          "Description"
+        ]
+      },
+      {
+        "link": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/buckets-tagging.html"
+      }
+    ]
+  },
+  {
+    "id": "docker-container",
+    "group": "navigation",
+    "url": "https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-a-container/",
+    "facts": [
+      {
+        "heading": "What you'll learn"
+      },
+      {
+        "heading": "Where images come from"
+      },
+      {
+        "code": "docker pull node:24-slim"
+      },
+      {
+        "code": "98193c322145: Pull complete"
+      },
+      {
+        "row": [
+          "Part",
+          "In docker.io/library/node:22-slim"
+        ]
+      },
+      {
+        "row": [
+          "Repository",
+          "library/node"
+        ]
+      },
+      {
+        "link": "https://www.youtube.com/watch?v=W1kWqFkiu7k"
+      },
+      {
+        "link": "https://docs.docker.com/get-started/get-docker/"
+      }
+    ]
+  },
+  {
+    "id": "anthropic-prompt-caching",
+    "group": "markdown",
+    "url": "https://docs.anthropic.com/en/docs/build-with-claude/prompt-caching",
+    "facts": [
+      {
+        "heading": "How prompt caching works"
+      },
+      {
+        "heading": "Typical usage pattern"
+      },
+      {
+        "code": "client = anthropic.Anthropic()"
+      },
+      {
+        "code": "\"\"\"Call this at application startup or on a scheduled interval.\"\"\""
+      },
+      {
+        "row": [
+          "Model",
+          "Base tokens"
+        ]
+      },
+      {
+        "row": [
+          "Claude Opus 4.5",
+          "$5 / MTok"
+        ]
+      },
+      {
+        "link": "https://docs.anthropic.com/docs/en/models/fable-5-2/overview"
+      },
+      {
+        "link": "https://docs.anthropic.com/docs/en/models/overview"
+      }
+    ]
+  },
+  {
+    "id": "cloudflare-workers",
+    "group": "markdown",
+    "url": "https://developers.cloudflare.com/workers/",
+    "facts": [
+      {
+        "heading": "Cloudflare Workers"
+      },
+      {
+        "heading": "Build with Workers"
+      },
+      {
+        "heading": "Integrate with Workers"
+      },
+      {
+        "link": "https://www.cloudflare.com/network/"
+      },
+      {
+        "link": "https://developers.cloudflare.com/workers/languages/javascript/"
+      },
+      {
+        "link": "https://developers.cloudflare.com/workers/static-assets/"
+      },
+      {
+        "link": "https://developers.cloudflare.com/durable-objects/"
+      }
+    ]
+  },
+  {
+    "id": "vercel-functions",
+    "group": "markdown",
+    "url": "https://vercel.com/docs/functions",
+    "facts": [
+      {
+        "heading": "Run server-side code with Vercel Functions"
+      },
+      {
+        "heading": "Viewing Vercel Function metrics"
+      },
+      {
+        "heading": "Configuring functions"
+      },
+      {
+        "code": "export default {"
+      },
+      {
+        "code": "return result.toTextStreamResponse();"
+      },
+      {
+        "link": "https://vercel.com/docs/functions/quickstart"
+      },
+      {
+        "link": "https://vercel.com/templates"
+      },
+      {
+        "link": "https://vercel.com/docs/functions/streaming-functions"
+      }
+    ]
+  },
+  {
+    "id": "stripe-accept-payment",
+    "group": "markdown",
+    "url": "https://docs.stripe.com/payments/accept-a-payment",
+    "facts": [
+      {
+        "heading": "Accept a payment"
+      },
+      {
+        "heading": "Verify your integration"
+      },
+      {
+        "code": "# Available as a gem"
+      },
+      {
+        "code": "product_data: {"
+      },
+      {
+        "row": [
+          "Card number",
+          "Scenario"
+        ]
+      },
+      {
+        "link": "https://docs.stripe.com/no-code"
+      },
+      {
+        "link": "https://docs.stripe.com/payments/checkout/custom-success-page"
+      }
+    ]
+  },
+  {
+    "id": "supabase-database",
+    "group": "markdown",
+    "url": "https://supabase.com/docs/guides/database/overview",
+    "facts": [
+      {
+        "heading": "Get started"
+      },
+      {
+        "heading": "Next steps"
+      },
+      {
+        "link": "https://www.postgresql.org/"
+      },
+      {
+        "link": "https://supabase.com/dashboard/project/_/sql"
+      },
+      {
+        "link": "https://supabase.com/docs/guides/database/functions"
+      },
+      {
+        "link": "https://supabase.com/docs/guides/database/postgres/roles"
+      }
+    ]
+  },
+  {
+    "id": "react-usestate",
+    "group": "markdown",
+    "url": "https://react.dev/reference/react/useState",
+    "facts": [
+      {
+        "heading": "useState"
+      },
+      {
+        "heading": "Pitfall"
+      },
+      {
+        "heading": "Troubleshooting"
+      },
+      {
+        "code": "const [state, setState] = useState(initialState)"
+      },
+      {
+        "code": "for (let i = 0; i < 50; i++) {"
+      },
+      {
+        "link": "https://react.dev/reference/react"
+      },
+      {
+        "link": "https://react.dev/reference/react-dom/flushSync"
+      },
+      {
+        "link": "https://react.dev/learn/updating-arrays-in-state"
+      }
+    ]
+  }
+]
