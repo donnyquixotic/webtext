@@ -206,7 +206,7 @@ fn each_fetch_error_is_an_object_with_its_code_and_status() -> TestResult {
             vec!["fetch", "--allow-private", &image],
             5,
             "unsupported_media",
-            "unsupported media type: image/png".to_owned(),
+            "unsupported media type: \"image/png\"".to_owned(),
         ),
         (
             vec!["fetch", "--allow-private", "--timeout", "1", &slow],
@@ -238,7 +238,7 @@ fn a_convert_error_is_an_object() -> TestResult {
         error(
             "provided",
             "unsupported_media",
-            "unsupported media type: application/pdf"
+            "unsupported media type: \"application/pdf\""
         )
     );
     Ok(())
