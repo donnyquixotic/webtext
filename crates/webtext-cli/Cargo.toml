@@ -1,6 +1,6 @@
 [package]
 name = "webtext-cli"
-description = "The webtext command: web documents as Markdown and plain text"
+description = "The webtext command: web pages as Markdown"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,8 @@ doc = false
 
 [dependencies]
 clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 webtext = { workspace = true, features = ["fetch"] }
 
 [lints]
