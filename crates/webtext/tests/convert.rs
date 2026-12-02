@@ -160,8 +160,14 @@ fn a_table_in_a_cell_is_written_as_its_text() -> TestResult {
 }
 
 #[test]
-fn a_table_without_a_header_is_written_as_its_content() -> TestResult {
+fn a_table_without_a_header_gets_an_empty_header_row() -> TestResult {
     insta::assert_snapshot!(snapshot("table_layout", Content::Main)?);
+    Ok(())
+}
+
+#[test]
+fn a_table_laying_out_code_is_written_as_its_content() -> TestResult {
+    insta::assert_snapshot!(snapshot("table_laid_out", Content::Main)?);
     Ok(())
 }
 
