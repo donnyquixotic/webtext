@@ -190,7 +190,7 @@ pub fn convert(input: &Input<'_>, options: &Options) -> Result<Document, Convert
         warnings.push(Warning::OutputTruncated);
     }
     Ok(Document {
-        title,
+        title: title.map(|title| output::strip_controls(&title).into_owned()),
         body,
         content,
         representation: decoded.representation,

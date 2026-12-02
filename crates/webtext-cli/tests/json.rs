@@ -243,3 +243,75 @@ fn a_convert_error_is_an_object() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn wrong_arguments_are_an_object_too() -> TestResult {
+    let output = run(&["convert", "--base-url", "docs/"], b"<p>x</p>")?;
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        object(&output)?,
+        error(
+            "provided",
+            "invalid_input",
+            "invalid value 'docs/' for '--base-url <URL>': relative URL without a base"
+        )
+    );
+    let output = run(&["fetch", "--timeout", "soon", "https://example.com/"], b"")?;
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(object(&output)?["error"]["code"], "invalid_input");
+    Ok(())
+}
+
+#[test]
+fn a_title_keeps_no_control_characters() -> TestResult {
+    let output = run(
+        &["convert"],
+        "<title>A\u{9b}2J\u{7f}B</title><p>Text.</p>".as_bytes(),
+    )?;
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(object(&output)?["document"]["title"], "AB");
+    Ok(())
+}
+
+#[test]
+fn a_cut_input_is_partial_without_omitted_bytes() -> TestResult {
+    let base = serve(|stream| {
+        respond(
+            stream,
+            "200 OK",
+            "text/plain",
+            &vec![b'a'; 8 * 1024 * 1024 + 10],
+        )
+    })?;
+    let output = run(
+        &["fetch", "--allow-private", "--max-bytes", "20000000", &base],
+        b"",
+    )?;
+    assert_eq!(output.status.code(), Some(0));
+    let partial = object(&output)?;
+    assert_eq!(partial["status"], "partial");
+    assert_eq!(partial["warnings"], json!(["input_truncated"]));
+    assert!(partial.get("omitted_bytes").is_none());
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_not_utf8_is_invalid_input() -> TestResult {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let argument = OsStr::from_bytes(b"\xff");
+    let with_json = Command::new(env!("CARGO_BIN_EXE_webtext"))
+        .args([OsStr::new("fetch"), argument, OsStr::new("--json")])
+        .output()?;
+    assert_eq!(with_json.status.code(), Some(2));
+    assert_eq!(object(&with_json)?["error"]["code"], "invalid_input");
+
+    let without = Command::new(env!("CARGO_BIN_EXE_webtext"))
+        .args([OsStr::new("fetch"), argument])
+        .output()?;
+    assert_eq!(without.status.code(), Some(2));
+    assert_eq!(without.stdout, b"");
+    Ok(())
+}
