@@ -18,8 +18,10 @@ use url::Url;
 use crate::Input;
 use crate::policy::is_private;
 
-/// What the request accepts, Markdown first.
-const ACCEPT: &str = "text/markdown, text/html;q=0.9, text/plain;q=0.5";
+/// What the request accepts: HTML first, since a site's Markdown version can
+/// be a shorter page than its HTML; Markdown and plain text from a site that
+/// serves nothing else.
+const ACCEPT: &str = "text/html, text/markdown;q=0.9, text/plain;q=0.5";
 const USER_AGENT: &str = concat!("webtext/", env!("CARGO_PKG_VERSION"));
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_REDIRECTS: usize = 5;
