@@ -106,6 +106,26 @@ fn an_unsupported_media_type_exits_5() -> TestResult {
 }
 
 #[test]
+fn a_media_type_with_control_characters_reaches_the_terminal_escaped() -> TestResult {
+    let base = serve(|stream| {
+        // A C1 CSI: header parsing refuses the C0 ESC, but not this.
+        respond(
+            stream,
+            "200 OK",
+            "application/octet-stream; name=\"\u{9b}2J\"",
+            b"data",
+        )
+    })?;
+    let output = fetch(&["--allow-private", &base])?;
+    assert_eq!(output.status.code(), Some(5));
+    let stderr = text(output.stderr)?;
+    let message = stderr.strip_suffix('\n').ok_or("no newline")?;
+    assert!(!message.chars().any(char::is_control), "{stderr:?}");
+    assert!(message.contains("\\u{9b}2J"), "{stderr:?}");
+    Ok(())
+}
+
+#[test]
 fn the_time_limit_exits_6() -> TestResult {
     let base = serve(|stream| {
         thread::sleep(Duration::from_secs(5));

@@ -155,6 +155,26 @@ fn up_to_five_redirects_are_followed_and_the_final_url_reported() -> TestResult 
 }
 
 #[test]
+fn a_redirect_beyond_ascii_is_followed_percent_encoded() -> TestResult {
+    let server = Server::start(|path, stream| {
+        if path == "/start" {
+            respond(
+                stream,
+                "301 Moved Permanently",
+                &["Location: /r\u{e9}sum\u{e9}"],
+                b"",
+            )
+        } else {
+            respond(stream, "200 OK", &["Content-Type: text/plain"], b"arrived")
+        }
+    })?;
+    let fetched = webtext::fetch(&server.url("/start"), &private_allowed())?;
+    assert_eq!(fetched.final_url.as_str(), server.url("/r%C3%A9sum%C3%A9"));
+    assert_eq!(fetched.bytes, b"arrived");
+    Ok(())
+}
+
+#[test]
 fn gzip_and_brotli_bodies_are_decompressed() -> TestResult {
     let server = Server::start(|path, stream| {
         let (encoding, body) = if path == "/gzip" {
@@ -276,6 +296,30 @@ fn markdown_is_passed_through() -> TestResult {
     let document = webtext::convert(&Input::from(&fetched), &Options::default())?;
     assert_eq!(document.representation, Representation::NativeMarkdown);
     assert_eq!(document.body, "# Native\n\nAlready Markdown.");
+    Ok(())
+}
+
+#[test]
+fn a_content_type_with_bytes_beyond_ascii_is_kept() -> TestResult {
+    let server = Server::start(|path, stream| {
+        let content_type = if path == "/text" {
+            "Content-Type: text/plain; name=\"r\u{e9}sum\u{e9}.txt\""
+        } else {
+            "Content-Type: image/png; name=\"r\u{e9}sum\u{e9}.png\""
+        };
+        respond(stream, "200 OK", &[content_type], b"<b>kept</b>")
+    })?;
+    let text = webtext::fetch(&server.url("/text"), &private_allowed())?;
+    let document = webtext::convert(&Input::from(&text), &Options::default())?;
+    assert_eq!(document.representation, Representation::PlainText);
+    assert_eq!(document.body, "<b>kept</b>");
+
+    let image = webtext::fetch(&server.url("/image"), &private_allowed())?;
+    let error = webtext::convert(&Input::from(&image), &Options::default()).unwrap_err();
+    assert!(
+        matches!(error, webtext::ConvertError::UnsupportedMedia(_)),
+        "{error}"
+    );
     Ok(())
 }
 
