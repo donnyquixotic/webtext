@@ -82,7 +82,7 @@ fn an_unsupported_media_type_exits_5() -> TestResult {
     assert_eq!(text(output.stdout)?, "");
     assert_eq!(
         text(output.stderr)?,
-        "webtext: unsupported media type: image/png\n"
+        "webtext: unsupported media type: \"image/png\"\n"
     );
     Ok(())
 }

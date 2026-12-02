@@ -143,7 +143,9 @@ impl fmt::Display for Warning {
 #[derive(Debug, thiserror::Error)]
 pub enum ConvertError {
     /// The media type is not HTML, Markdown or plain text.
-    #[error("unsupported media type: {0}")]
+    // Quoted and escaped: the type comes from a server, and its parameters
+    // may hold control characters.
+    #[error("unsupported media type: {0:?}")]
     UnsupportedMedia(String),
     /// The converter failed, which is a fault in the tool.
     #[error("the converter failed: {0}")]

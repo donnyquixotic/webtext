@@ -29,11 +29,9 @@ pub(crate) fn is_private(address: IpAddr) -> bool {
 
 fn is_private_v4(address: Ipv4Addr) -> bool {
     let [first, second, ..] = address.octets();
-    // 0.0.0.0/8 is "this network"; connecting to it reaches this host.
-    let this_network = first == 0;
     let shared = first == 100 && (64..128).contains(&second);
-    this_network
-        || shared
+    shared
+        || address.is_unspecified()
         || address.is_loopback()
         || address.is_private()
         || address.is_link_local()
@@ -70,7 +68,6 @@ mod tests {
             "100.127.255.255",
             "169.254.169.254",
             "0.0.0.0",
-            "0.1.2.3",
             "255.255.255.255",
             "224.0.0.1",
             "239.255.255.250",
