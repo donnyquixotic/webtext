@@ -50,7 +50,7 @@ pub(crate) struct Proxy {
 impl Proxy {
     /// Starts listening. `limit` is the render's time limit: how long a name
     /// may take to look up, and how long a server may stay silent before
-    /// its exchange ends, so none outlives the render by more than that.
+    /// the proxy stops waiting for its answer.
     pub(crate) fn start(reach: Reach, limit: Duration) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let address = listener.local_addr()?;
