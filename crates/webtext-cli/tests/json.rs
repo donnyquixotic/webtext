@@ -294,3 +294,24 @@ fn a_cut_input_is_partial_without_omitted_bytes() -> TestResult {
     assert!(partial.get("omitted_bytes").is_none());
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn an_argument_that_is_not_utf8_is_invalid_input() -> TestResult {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let argument = OsStr::from_bytes(b"\xff");
+    let with_json = Command::new(env!("CARGO_BIN_EXE_webtext"))
+        .args([OsStr::new("fetch"), argument, OsStr::new("--json")])
+        .output()?;
+    assert_eq!(with_json.status.code(), Some(2));
+    assert_eq!(object(&with_json)?["error"]["code"], "invalid_input");
+
+    let without = Command::new(env!("CARGO_BIN_EXE_webtext"))
+        .args([OsStr::new("fetch"), argument])
+        .output()?;
+    assert_eq!(without.status.code(), Some(2));
+    assert_eq!(without.stdout, b"");
+    Ok(())
+}

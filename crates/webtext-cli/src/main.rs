@@ -240,7 +240,8 @@ fn main() -> ExitCode {
 /// Writes clap's help, version or error as clap would, unless `--json` was
 /// asked for and the arguments are wrong: then the error is the object.
 fn refuse_arguments(error: clap::Error) -> ExitCode {
-    let json = std::env::args().any(|argument| argument == "--json");
+    // An argument need not be UTF-8, and clap has already refused it.
+    let json = std::env::args_os().any(|argument| argument == "--json");
     let shown = matches!(
         error.kind(),
         ErrorKind::DisplayHelp
@@ -252,11 +253,11 @@ fn refuse_arguments(error: clap::Error) -> ExitCode {
         let _ = error.print();
         return ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(2));
     }
-    let acquisition = std::env::args()
+    let acquisition = std::env::args_os()
         .skip(1)
-        .find_map(|argument| match argument.as_str() {
-            "convert" => Some(Acquisition::Provided),
-            "fetch" => Some(Acquisition::Static),
+        .find_map(|argument| match argument.to_str() {
+            Some("convert") => Some(Acquisition::Provided),
+            Some("fetch") => Some(Acquisition::Static),
             _ => None,
         });
     let report = Report {
