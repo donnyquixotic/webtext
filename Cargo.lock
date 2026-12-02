@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "webtext"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "encoding_rs",
  "htmd",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "webtext-cli"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "clap",
  "serde",
