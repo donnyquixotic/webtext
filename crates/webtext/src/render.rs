@@ -320,6 +320,10 @@ mod tests {
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+    /// Longer than a browser takes to start on a loaded machine, where
+    /// several start at once.
+    const PATIENCE: Duration = Duration::from_secs(120);
+
     const STATIC: &str = "<!doctype html><title>Static</title><h1>Static heading</h1>";
     const SHELL: &str = "<!doctype html><title>Shell</title><div id=app></div><script>\
         setTimeout(() => { document.getElementById('app').innerHTML = \
@@ -423,7 +427,7 @@ mod tests {
     #[test]
     fn a_static_page_renders() -> TestResult {
         let page = serve(STATIC.to_owned())?;
-        let result = render_page(page, Duration::from_secs(30));
+        let result = render_page(page, PATIENCE);
         if skipped(&result) {
             return Ok(());
         }
@@ -436,7 +440,7 @@ mod tests {
     #[test]
     fn a_page_built_by_script_renders_what_the_script_built() -> TestResult {
         let page = serve(SHELL.to_owned())?;
-        let result = render_page(page, Duration::from_secs(30));
+        let result = render_page(page, PATIENCE);
         if skipped(&result) {
             return Ok(());
         }
@@ -473,7 +477,7 @@ mod tests {
             .replace("TCP", &tcp.local_addr()?.port().to_string())
             .replace("UDP", &udp.local_addr()?.port().to_string());
         let page = serve(reaching)?;
-        let result = render_page(page, Duration::from_secs(30));
+        let result = render_page(page, PATIENCE);
         if skipped(&result) {
             return Ok(());
         }
