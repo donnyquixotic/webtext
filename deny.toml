@@ -20,13 +20,13 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 # The conversion library stays pure Rust, and fetching links no system
-# library: these never enter the tree.
+# library: these never enter the tree. TLS is rustls with aws-lc-rs, which
+# compiles its own C into the binary.
 deny = [
   { crate = "openssl-sys" },
   { crate = "native-tls" },
   { crate = "curl-sys" },
   { crate = "libz-sys" },
-  { crate = "aws-lc-sys" },
 ]
 
 [sources]
