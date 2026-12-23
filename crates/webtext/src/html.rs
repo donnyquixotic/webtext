@@ -3,7 +3,7 @@
 
 use std::panic::resume_unwind;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
 use htmd::HtmlToMarkdown;
@@ -13,7 +13,7 @@ use url::Url;
 
 use crate::code::code_block;
 use crate::links::{self, Links};
-use crate::table::Tables;
+use crate::table::{MAX_POSITIONS, Tables};
 use crate::{Content, ConvertError, Warning};
 
 /// Elements whose content is code, styling or embedded documents for the
@@ -63,6 +63,8 @@ pub(crate) fn convert(
     })
 }
 
+/// Converts a page on the caller's stack, refusing one nested too deep for
+/// it.
 fn convert_within_depth(
     html: &str,
     content: Content,
@@ -97,6 +99,7 @@ fn convert_within_depth(
             vec!["table"],
             Tables {
                 complex: Arc::clone(&complex_table),
+                positions: AtomicUsize::new(MAX_POSITIONS),
             },
         )
         .build();
