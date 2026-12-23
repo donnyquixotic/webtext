@@ -199,7 +199,9 @@ impl Code {
 impl Failure {
     const fn code(&self) -> Code {
         match self {
-            Self::Arguments(_) | Self::Input(_) => Code::InvalidInput,
+            Self::Arguments(_) | Self::Input(_) | Self::Convert(ConvertError::TooDeep) => {
+                Code::InvalidInput
+            }
             Self::Fetch(
                 FetchError::Refused(_)
                 | FetchError::Downgrade { .. }
