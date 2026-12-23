@@ -6,7 +6,18 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["command-line-utilities", "text-processing", "web-programming"]
+
+# Where `cargo binstall webtext-cli` finds a release's archives.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/webtext-{ target }{ archive-suffix }"
+bin-dir = "webtext-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
 
 [[bin]]
 name = "webtext"
