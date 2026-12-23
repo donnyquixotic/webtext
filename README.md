@@ -2,7 +2,7 @@
 
 [![crates.io](https://img.shields.io/crates/v/webtext-cli.svg)](https://crates.io/crates/webtext-cli)
 [![docs.rs](https://img.shields.io/docsrs/webtext)](https://docs.rs/webtext)
-[![CI](https://github.com/donnyquixotic/rustwebtext/actions/workflows/ci.yml/badge.svg)](https://github.com/donnyquixotic/rustwebtext/actions/workflows/ci.yml)
+[![CI](https://github.com/donnyquixotic/webtext/actions/workflows/ci.yml/badge.svg)](https://github.com/donnyquixotic/webtext/actions/workflows/ci.yml)
 
 Web pages as Markdown, for people and for agents: a `webtext` command and a Rust library. It keeps a page's code blocks, tables and links, drops its navigation, scripts and styles, and bounds its output. Conversion is pure Rust and touches neither the network nor the disk; fetching is one request within strict limits.
 
@@ -21,7 +21,7 @@ cargo install --locked webtext-cli
 That builds the `webtext` command from source, which needs Rust 1.91 or later and a C compiler. Without either:
 
 - `cargo binstall webtext-cli` downloads the build for your platform.
-- Each [release](https://github.com/donnyquixotic/rustwebtext/releases) carries archives for Linux (x86-64 and arm64, statically linked), macOS (Apple silicon and Intel) and Windows (x86-64), with a `SHA256SUMS` file. Unpack one and put `webtext` on your `PATH`.
+- Each [release](https://github.com/donnyquixotic/webtext/releases) carries archives for Linux (x86-64 and arm64, statically linked), macOS (Apple silicon and Intel) and Windows (x86-64), with a `SHA256SUMS` file. Unpack one and put `webtext` on your `PATH`.
 
 `render` also needs Chrome, Chromium or Edge installed; `fetch` and `convert` need nothing else.
 
@@ -119,8 +119,8 @@ The `fetch` feature adds `webtext::fetch`, with the limits above, and `render` a
 cargo build --release
 ```
 
-The toolchain in `rust-toolchain.toml` installs itself on the first `cargo` call. [CONTRIBUTING.md](https://github.com/donnyquixotic/rustwebtext/blob/main/CONTRIBUTING.md) lists the checks a change passes.
+The toolchain in `rust-toolchain.toml` installs itself on the first `cargo` call. [CONTRIBUTING.md](https://github.com/donnyquixotic/webtext/blob/main/CONTRIBUTING.md) lists the checks a change passes.
 
 ## Security and license
 
-[SECURITY.md](https://github.com/donnyquixotic/rustwebtext/blob/main/SECURITY.md) says what webtext promises about the pages it reads and how to report a way around it. The license is Apache-2.0; see [LICENSE](LICENSE).
+[SECURITY.md](https://github.com/donnyquixotic/webtext/blob/main/SECURITY.md) says what webtext promises about the pages it reads and how to report a way around it. The license is Apache-2.0; see [LICENSE](LICENSE).
