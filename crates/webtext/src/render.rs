@@ -193,10 +193,14 @@ fn candidates() -> Vec<PathBuf> {
         .collect()
     } else if cfg!(windows) {
         let chrome = r"Google\Chrome\Application\chrome.exe";
+        let chromium = r"Chromium\Application\chrome.exe";
         let edge = r"Microsoft\Edge\Application\msedge.exe";
+        // `LOCALAPPDATA` is where a browser installed for one user lives.
         [
             ("ProgramFiles", chrome),
             ("ProgramFiles(x86)", chrome),
+            ("LOCALAPPDATA", chrome),
+            ("LOCALAPPDATA", chromium),
             ("ProgramFiles(x86)", edge),
             ("ProgramFiles", edge),
         ]
