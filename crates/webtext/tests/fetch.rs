@@ -357,5 +357,9 @@ fn other_schemes_and_credentials_are_refused() -> TestResult {
         ),
         "{credentials}"
     );
+    assert_eq!(
+        credentials.to_string(),
+        "http://127.0.0.1:9/ holds a user name or password"
+    );
     Ok(())
 }
