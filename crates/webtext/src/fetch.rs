@@ -132,9 +132,9 @@ pub enum FetchError {
 pub fn fetch(url: &Url, limits: &Limits) -> Result<Fetched, FetchError> {
     let agent = agent(limits.allow_private);
     let deadline = Instant::now() + limits.timeout;
+    check(url)?;
     let mut current = url.clone();
     for _ in 0..=MAX_REDIRECTS {
-        check(&current)?;
         let remaining = deadline.saturating_duration_since(Instant::now());
         let mut response = agent
             .get(current.as_str())
@@ -154,6 +154,7 @@ pub fn fetch(url: &Url, limits: &Limits) -> Result<Fetched, FetchError> {
             .map(|location| String::from_utf8_lossy(location.as_bytes()).into_owned())
             .and_then(|location| current.join(&location).ok());
         if let Some(next) = next {
+            check(&next)?;
             refuse_downgrade(&current, &next)?;
             current = next;
             continue;

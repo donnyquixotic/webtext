@@ -52,7 +52,7 @@ const NAT64_PREFIX: [u16; 6] = [0x64, 0xff9b, 0, 0, 0, 0];
 
 /// Whether an address is one of the host's own, its local network's or a
 /// group's, rather than a public host's: loopback, private, shared,
-/// link-local, unique-local, unspecified, benchmarking, reserved, broadcast
+/// link-local, unique-local, unspecified, reserved, broadcast
 /// and multicast, written as IPv4, IPv6, IPv4-mapped IPv6 or NAT64.
 pub(crate) fn is_private(address: IpAddr) -> bool {
     match address {
@@ -73,12 +73,10 @@ pub(crate) fn is_private(address: IpAddr) -> bool {
 fn is_private_v4(address: Ipv4Addr) -> bool {
     let [first, second, ..] = address.octets();
     let shared = first == 100 && (64..128).contains(&second);
-    let benchmarking = first == 198 && (18..20).contains(&second);
     // 0.0.0.0/8 is this host's own network, and 240.0.0.0/4, which ends in
     // the broadcast address, is unassigned and so only ever routed locally.
     let this_network_or_reserved = first == 0 || first >= 240;
     shared
-        || benchmarking
         || this_network_or_reserved
         || address.is_loopback()
         || address.is_private()
@@ -116,8 +114,6 @@ mod tests {
             "169.254.169.254",
             "0.0.0.0",
             "0.1.2.3",
-            "198.18.0.1",
-            "198.19.255.255",
             "240.0.0.1",
             "255.255.255.255",
             "224.0.0.1",
@@ -134,6 +130,7 @@ mod tests {
             "64:ff9b::7f00:1",
             "64:ff9b::a9fe:a9fe",
             "64:ff9b::c0a8:101",
+            "::ffff:240.0.0.1",
         ] {
             assert!(is_private(address.parse().unwrap()), "{address}");
         }
@@ -147,8 +144,7 @@ mod tests {
             "172.32.0.1",
             "100.128.0.1",
             "192.169.0.1",
-            "198.17.255.255",
-            "198.20.0.1",
+            "198.18.0.1",
             "223.255.255.255",
             "2606:4700::6810:84e5",
             "::ffff:93.184.215.14",
