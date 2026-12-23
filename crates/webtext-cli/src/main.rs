@@ -226,7 +226,7 @@ impl Failure {
         match self {
             // clap's first line, without its `error: ` lead and its advice.
             Self::Arguments(error) => {
-                let rendered = error.to_string();
+                let rendered = escape_controls(&error.to_string());
                 let first = rendered.lines().next().unwrap_or_default();
                 first.strip_prefix("error: ").unwrap_or(first).to_owned()
             }
@@ -297,10 +297,19 @@ fn refuse_arguments(error: clap::Error) -> ExitCode {
             | ErrorKind::DisplayVersion
             | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
     );
-    if !json || shown {
+    if shown {
         // Nothing is left to report to if the standard streams are closed.
         let _ = error.print();
         return ExitCode::from(u8::try_from(error.exit_code()).unwrap_or(2));
+    }
+    if !json {
+        // clap echoes the argument it refuses, which may hold anything.
+        let _ = write!(
+            io::stderr().lock(),
+            "{}",
+            escape_controls(&error.to_string())
+        );
+        return ExitCode::from(Code::InvalidInput.exit_status());
     }
     let acquisition = std::env::args_os()
         .skip(1)
@@ -316,6 +325,20 @@ fn refuse_arguments(error: clap::Error) -> ExitCode {
         result: Err(Failure::Arguments(error)),
     };
     finish(&report, true)
+}
+
+/// The text with each control character but the newline written as its
+/// escape, so none of them reaches a terminal.
+fn escape_controls(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for character in text.chars() {
+        if character.is_control() && character != '\n' {
+            escaped.extend(character.escape_default());
+        } else {
+            escaped.push(character);
+        }
+    }
+    escaped
 }
 
 /// Writes the report and maps it to the command's exit status.

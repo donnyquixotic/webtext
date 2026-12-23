@@ -27,7 +27,7 @@ const NEVER: (&str, &str) = ("exec sleep 30", ":again\r\ngoto again");
 
 /// Writes a script that behaves as given, ignoring the flags it is passed.
 fn browser(name: &str, (unix, windows): (&str, &str)) -> io::Result<PathBuf> {
-    let stem = std::env::temp_dir().join(format!("webtext-browser-{}-{name}", std::process::id()));
+    let stem = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("browser-{name}"));
     if cfg!(windows) {
         let path = stem.with_extension("cmd");
         fs::write(&path, format!("@echo off\r\n{windows}\r\n"))?;
@@ -124,5 +124,17 @@ fn an_invalid_url_is_invalid_input_and_exits_2() -> TestResult {
         .output()?;
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(object(&output)?["error"]["code"], "invalid_input");
+    Ok(())
+}
+
+#[test]
+fn an_invalid_url_reaches_the_terminal_escaped() -> TestResult {
+    let output = Command::new(env!("CARGO_BIN_EXE_webtext"))
+        .args(["render", "\u{1b}[31mnot a url\r"])
+        .output()?;
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr)?;
+    let reaches_the_terminal = |character: char| character.is_control() && character != '\n';
+    assert!(!stderr.contains(reaches_the_terminal), "{stderr:?}");
     Ok(())
 }

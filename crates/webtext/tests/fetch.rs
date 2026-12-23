@@ -331,10 +331,10 @@ fn a_private_address_is_refused_before_any_connection() -> TestResult {
     listener.set_nonblocking(true)?;
     let url = Url::parse(&format!("http://{}/", listener.local_addr()?))?;
     let error = webtext::fetch(&url, &Limits::default()).unwrap_err();
-    assert!(
-        matches!(&error, FetchError::Refused(Refused::PrivateAddress { address, .. }) if address.is_loopback()),
-        "{error}"
-    );
+    let FetchError::Refused(Refused::PrivateAddress { address, .. }) = &error else {
+        return Err(error.into());
+    };
+    assert!(address.is_loopback(), "{error}");
     let no_connection = listener.accept().map_err(|error| error.kind());
     assert_eq!(no_connection.err(), Some(io::ErrorKind::WouldBlock));
     Ok(())
