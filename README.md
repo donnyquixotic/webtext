@@ -115,7 +115,7 @@ The `fetch` feature adds `webtext::fetch`, with the limits above, and `render` a
 cargo build --release
 ```
 
-The toolchain in `rust-toolchain.toml` installs itself on the first `cargo` call. [CONTRIBUTING.md](CONTRIBUTING.md) lists the checks a change passes.
+The toolchain in `rust-toolchain.toml` installs itself on the first `cargo` call. [CONTRIBUTING.md](https://github.com/donnyquixotic/rustwebtext/blob/main/CONTRIBUTING.md) lists the checks a change passes.
 
 ## License
 

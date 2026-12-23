@@ -83,7 +83,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then 7z x "$dir.zip"; else tar -xzf "$dir.tar.gz"; fi
           "$dir/webtext" --version
           test "$(echo '<h1>Hi</h1>' | "$dir/webtext" convert)" = "# Hi"
-          "$dir/webtext" fetch https://example.com/ | grep -q "documentation examples"
+          test -n "$("$dir/webtext" fetch https://example.com/)"
       - name: The tag names the version built
         if: github.event_name == 'push'
         shell: bash

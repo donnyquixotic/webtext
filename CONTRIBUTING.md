@@ -31,7 +31,7 @@ Review the diff from fixed base and head commits, and merge with `gh pr merge --
 
 1. Set `version` in `Cargo.toml`, and the version of the `webtext` dependency beside it, in a pull request of its own.
 2. Tag the merged commit `vX.Y.Z` and push the tag. The release workflow builds the archive for each platform, runs each one, and drafts a GitHub release with `SHA256SUMS`.
-3. Publish the library, then the command, which depends on it: `cargo publish -p webtext`, then `cargo publish -p webtext-cli`.
+3. Once the workflow has drafted the release, publish the library, then the command, which depends on it: `cargo publish -p webtext`, then `cargo publish -p webtext-cli`. A published version cannot be replaced. Publish from Linux or macOS, where each crate's `LICENSE` is a link to the one at the root.
 4. Publish the drafted release. `cargo binstall webtext-cli` downloads its archives from there.
 
-A tag `vX.Y.Z-rc.N` drafts a prerelease the same way and publishes nothing.
+A tag `vX.Y.Z-rc.N`, with `version` set to match, drafts a prerelease the same way; nothing is published to crates.io for it.
