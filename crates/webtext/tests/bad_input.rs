@@ -118,7 +118,13 @@ fn tables_too_large_to_lay_out_are_left_as_their_text() -> Result<(), Box<dyn Er
     assert_left_as_text(&format!("<table>{}</table>", spanning.repeat(300)))?;
     // One wide row, and thousands of rows to pad to its width.
     let ragged = format!("<table><tr>{}{}", "<td>".repeat(5000), "<tr>".repeat(5000));
-    assert_left_as_text(&ragged)
+    assert_left_as_text(&ragged)?;
+    let with_header = format!(
+        "<table><tr>{}{}",
+        "<th>head".repeat(5000),
+        "<tr><td>cell".repeat(5000)
+    );
+    assert_left_as_text(&with_header)
 }
 
 #[test]

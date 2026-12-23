@@ -16,26 +16,13 @@ const MAX_COLSPAN: usize = 1000;
 pub(crate) const MAX_POSITIONS: usize = 1 << 21;
 
 /// Writes a table as a pipe table, except a table in a cell, a laid-out
-/// table or one too large to lay out, which are the converter's, written as
-/// their content.
+/// table or one too large to lay out, which are written as their content.
 pub(crate) struct Tables {
     /// Set when a table had a spanning cell or a table in a cell, or was too
     /// large to lay out.
     pub(crate) complex: Arc<AtomicBool>,
     /// How many of `MAX_POSITIONS` the page's tables have yet to claim.
     pub(crate) positions: AtomicUsize,
-}
-
-impl Tables {
-    /// Takes `positions` from what the page has left, or `None` when it has
-    /// fewer.
-    fn claim(&self, positions: usize) -> Option<()> {
-        // One thread converts a page, so the count is never raced for.
-        let left = self.positions.load(Ordering::Relaxed);
-        self.positions
-            .store(left.checked_sub(positions)?, Ordering::Relaxed);
-        Some(())
-    }
 }
 
 impl ElementHandler for Tables {
@@ -55,8 +42,11 @@ impl ElementHandler for Tables {
                 row.find(|node| is(node, "pre") || is(node, "table"))
                     .is_some()
             });
+        // The converter's own table handler would pad a table with a
+        // header to its width, so content is written without it.
+        let as_content = || Some(handlers.walk_children(table, element.context));
         if nested || laid_out {
-            return handlers.fallback(element);
+            return as_content();
         }
         let mut grid = Vec::new();
         let table_rows = groups.iter().map(Vec::len).sum();
@@ -65,7 +55,7 @@ impl ElementHandler for Tables {
             let Some((group, complex)) = self.group_grid(handlers, rows, table_rows, &mut width)
             else {
                 self.complex.store(true, Ordering::Relaxed);
-                return handlers.fallback(element);
+                return as_content();
             };
             grid.extend(group);
             if complex {
@@ -112,6 +102,16 @@ fn row_groups<'a>(table: &Node<'a>) -> Vec<Vec<Node<'a>>> {
 }
 
 impl Tables {
+    /// Takes `positions` from what the page has left, or `None` when it has
+    /// fewer.
+    fn claim(&self, positions: usize) -> Option<()> {
+        // One thread converts a page, so the count is never raced for.
+        let left = self.positions.load(Ordering::Relaxed);
+        self.positions
+            .store(left.checked_sub(positions)?, Ordering::Relaxed);
+        Some(())
+    }
+
     /// Each row's cells in their columns: a spanning cell is written in its
     /// first position and leaves the others empty. Also says whether any cell
     /// spans or holds a table. `width` is the table's widest row so far.

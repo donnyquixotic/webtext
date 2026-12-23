@@ -63,8 +63,8 @@ pub(crate) fn convert(
     })
 }
 
-/// Converts a page on the caller's stack, refusing one nested too deep for
-/// it.
+/// Converts a page on the current thread, refusing one nested deeper than
+/// `MAX_DEPTH`.
 fn convert_within_depth(
     html: &str,
     content: Content,
