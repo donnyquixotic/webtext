@@ -42,8 +42,8 @@ impl ElementHandler for Tables {
                 row.find(|node| is(node, "pre") || is(node, "table"))
                     .is_some()
             });
-        // The converter's own table handler would pad a table with a
-        // header to its width, so content is written without it.
+        // The converter's own table handler pads a table with a header to
+        // its width; walking the children never reaches it.
         let as_content = || Some(handlers.walk_children(table, element.context));
         if nested || laid_out {
             return as_content();
