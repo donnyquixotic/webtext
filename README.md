@@ -1,5 +1,9 @@
 # webtext
 
+[![crates.io](https://img.shields.io/crates/v/webtext-cli.svg)](https://crates.io/crates/webtext-cli)
+[![docs.rs](https://img.shields.io/docsrs/webtext)](https://docs.rs/webtext)
+[![CI](https://github.com/donnyquixotic/rustwebtext/actions/workflows/ci.yml/badge.svg)](https://github.com/donnyquixotic/rustwebtext/actions/workflows/ci.yml)
+
 Web pages as Markdown, for people and for agents: a `webtext` command and a Rust library. It keeps a page's code blocks, tables and links, drops its navigation, scripts and styles, and bounds its output. Conversion is pure Rust and touches neither the network nor the disk; fetching is one request within strict limits.
 
 ```sh
@@ -117,6 +121,6 @@ cargo build --release
 
 The toolchain in `rust-toolchain.toml` installs itself on the first `cargo` call. [CONTRIBUTING.md](https://github.com/donnyquixotic/rustwebtext/blob/main/CONTRIBUTING.md) lists the checks a change passes.
 
-## License
+## Security and license
 
-Apache-2.0; see [LICENSE](LICENSE).
+[SECURITY.md](https://github.com/donnyquixotic/rustwebtext/blob/main/SECURITY.md) says what webtext promises about the pages it reads and how to report a way around it. The license is Apache-2.0; see [LICENSE](LICENSE).
