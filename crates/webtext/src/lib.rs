@@ -1,7 +1,34 @@
 //! Web documents as Markdown.
 //!
-//! Conversion is pure: it reads the document it is given and nothing else,
-//! so it never touches the network or the disk.
+//! [`convert`] turns an HTML page into Markdown that keeps its code blocks,
+//! tables and links, drops its navigation, scripts and styles, and stays
+//! within a size limit. Conversion is pure: it reads the document it is
+//! given and nothing else, so it never touches the network or the disk.
+//!
+//! # Features
+//!
+//! Both are off by default, and conversion builds without them.
+//!
+//! - `fetch`: [`fetch`] gets one `http` or `https` URL. It refuses private
+//!   addresses, checks every redirect, and bounds the time and the bytes.
+//! - `render`: [`render`] loads one URL in an installed Chrome, Chromium or
+//!   Edge and returns the page its scripts built. Every request the browser
+//!   makes passes the address rules of `fetch`.
+//!
+//! ```no_run
+//! # #[cfg(feature = "fetch")]
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! use webtext::{Input, Limits, Options, Url};
+//!
+//! let url = Url::parse("https://example.com/")?;
+//! let fetched = webtext::fetch(&url, &Limits::default())?;
+//! let document = webtext::convert(&Input::from(&fetched), &Options::default())?;
+//! println!("{}", document.body);
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "fetch"))]
+//! # fn main() {}
+//! ```
 
 mod code;
 mod decode;

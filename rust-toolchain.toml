@@ -1,4 +1,5 @@
-# The pinned toolchain. Update it together with `rust-version` in Cargo.toml.
+# The toolchain the gates run on. `rust-version` in Cargo.toml is the oldest
+# one supported.
 [toolchain]
 channel = "1.99.1"
 components = ["clippy", "rustfmt"]

@@ -3,15 +3,17 @@ resolver = "3"
 members = ["crates/webtext", "crates/webtext-cli"]
 
 [workspace.package]
-version = "0.1.0-rc.1"
+version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+# The oldest toolchain that builds the workspace; CI checks it.
+rust-version = "1.91"
 license = "Apache-2.0"
 repository = "https://github.com/donnyquixotic/rustwebtext"
-publish = false
+readme = "README.md"
+keywords = ["html", "markdown", "web", "fetch", "agent"]
 
 [workspace.dependencies]
-webtext = { path = "crates/webtext" }
+webtext = { path = "crates/webtext", version = "0.1.0" }
 # HTML to Markdown, on html5ever; its handlers and skipped tags are how the
 # library shapes the output.
 htmd = "0.7.0"
