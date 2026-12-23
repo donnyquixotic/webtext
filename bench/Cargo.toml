@@ -16,10 +16,10 @@ htmd = "=0.7.0"
 html-to-markdown-rs = "=3.24.0"
 fast_html2md = "=0.0.66"
 # Fetching each page's HTML for the baselines.
-ureq = "3.5.2"
+ureq = "3.6.0"
 # The corpus file.
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 
 [package.metadata.cargo-machete]
 # fast_html2md's library is named html2md.

@@ -13,7 +13,7 @@
 
 ## Gates
 
-A behavior change passes `ci/gates.sh` locally before its pull request opens. A pull request runs the format, lint, test and documentation gates on Linux and Windows, and the dependency, spelling and TOML gates on Linux. A weekly run and `gh workflow run ci.yml --ref <branch>` add macOS.
+A behavior change passes `ci/gates.sh` locally before its pull request opens. A pull request runs the format, lint, test and documentation gates on Linux and Windows, and on Linux the dependency, spelling and TOML gates and a build with the oldest toolchain `rust-version` allows. A weekly run and `gh workflow run ci.yml --ref <branch>` add macOS.
 
 ## Review tiers
 
@@ -26,3 +26,12 @@ A behavior change passes `ci/gates.sh` locally before its pull request opens. A 
 Classify by changed behavior, not by directory. A blocking finding states a plausible failure in normal use, a security hole within the documented limits, or a mechanism the change adds beyond the documented behavior. A request for more rigor than the documented behavior needs is a suggestion, never a block. An independent review takes at most two rounds.
 
 Review the diff from fixed base and head commits, and merge with `gh pr merge --squash --match-head-commit <reviewed-head>`.
+
+## Releasing
+
+1. Set `version` in `Cargo.toml`, and the version of the `webtext` dependency beside it, in a pull request of its own.
+2. Tag the merged commit `vX.Y.Z` and push the tag. The release workflow builds the archive for each platform, runs each one, and drafts a GitHub release with `SHA256SUMS`.
+3. Once the workflow has drafted the release, publish the library, then the command, which depends on it: `cargo publish -p webtext`, then `cargo publish -p webtext-cli`. A published version cannot be replaced. Publish from Linux or macOS, where each crate's `LICENSE` is a link to the one at the root.
+4. Publish the drafted release. `cargo binstall webtext-cli` downloads its archives from there.
+
+A tag `vX.Y.Z-rc.N`, with `version` set to match, drafts a prerelease the same way; nothing is published to crates.io for it.

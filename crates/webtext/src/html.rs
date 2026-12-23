@@ -1,9 +1,10 @@
 //! An HTML page to Markdown: which part of it is the document, and how the
 //! converter is configured to write it.
 
-use std::io;
+use std::panic::resume_unwind;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
 
 use htmd::HtmlToMarkdown;
 use htmd::element_handler::{Element, Handlers};
@@ -12,8 +13,8 @@ use url::Url;
 
 use crate::code::code_block;
 use crate::links::{self, Links};
-use crate::table::Tables;
-use crate::{Content, Warning};
+use crate::table::{MAX_POSITIONS, Tables};
+use crate::{Content, ConvertError, Warning};
 
 /// Elements whose content is code, styling or embedded documents for the
 /// browser, never text for the reader. The title is read from `head`
@@ -28,6 +29,13 @@ const OUTSIDE_UNMARKED_MAIN: [&str; 4] = ["nav", "header", "footer", "aside"];
 /// A page that runs scripts and converts to less text than this may be one
 /// that JavaScript builds.
 const JS_SHELL_CHARS: usize = 200;
+/// The deepest nesting converted, which is where browsers stop nesting. The
+/// converter recurses once per level, so a page without a limit could
+/// overflow the stack.
+pub(crate) const MAX_DEPTH: usize = 512;
+/// The converter's stack: several times what `MAX_DEPTH` levels take in an
+/// unoptimized build.
+const STACK_BYTES: usize = 8 * 1024 * 1024;
 
 /// A converted HTML page.
 pub(crate) struct Page {
@@ -38,9 +46,35 @@ pub(crate) struct Page {
 
 /// Converts the part of an HTML page that `content` selects, with links
 /// resolved against `base_url`.
-pub(crate) fn convert(html: &str, content: Content, base_url: Option<&Url>) -> io::Result<Page> {
+///
+/// The work runs on a thread of its own, so the depth limit holds whatever
+/// stack the caller has.
+pub(crate) fn convert(
+    html: &str,
+    content: Content,
+    base_url: Option<&Url>,
+) -> Result<Page, ConvertError> {
+    thread::scope(|scope| {
+        thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn_scoped(scope, || convert_within_depth(html, content, base_url))?
+            .join()
+            .unwrap_or_else(|panic| resume_unwind(panic))
+    })
+}
+
+/// Converts a page on the current thread, refusing one nested deeper than
+/// `MAX_DEPTH`.
+fn convert_within_depth(
+    html: &str,
+    content: Content,
+    base_url: Option<&Url>,
+) -> Result<Page, ConvertError> {
     let tree = HtmlToMarkdown::new().html_to_tree(html)?;
     let root = tree.root();
+    if is_deeper_than(&root, MAX_DEPTH) {
+        return Err(ConvertError::TooDeep);
+    }
     // html5ever always builds a `body`; the root only satisfies the type.
     let body = root
         .find(|node| is(node, "body"))
@@ -65,6 +99,7 @@ pub(crate) fn convert(html: &str, content: Content, base_url: Option<&Url>) -> i
             vec!["table"],
             Tables {
                 complex: Arc::clone(&complex_table),
+                positions: AtomicUsize::new(MAX_POSITIONS),
             },
         )
         .build();
@@ -109,6 +144,38 @@ fn select_main<'a>(body: &Node<'a>) -> (Node<'a>, &'static [&'static str], Vec<W
         &OUTSIDE_UNMARKED_MAIN,
         vec![Warning::MainNotMarked],
     )
+}
+
+/// Whether any node lies more than `limit` levels below `root`, found
+/// without recursing.
+fn is_deeper_than(root: &Node<'_>, limit: usize) -> bool {
+    let mut node = root.clone();
+    let mut depth = 0_usize;
+    loop {
+        if let Some(child) = node.first_child() {
+            depth += 1;
+            if depth > limit {
+                return true;
+            }
+            node = child;
+            continue;
+        }
+        // Up to the nearest ancestor with a sibling still to visit.
+        loop {
+            if depth == 0 {
+                return false;
+            }
+            if let Some(sibling) = node.next_sibling() {
+                node = sibling;
+                break;
+            }
+            let Some(parent) = node.parent() else {
+                return false;
+            };
+            node = parent;
+            depth -= 1;
+        }
+    }
 }
 
 /// The trimmed text of the `<title>` in the page's `head`, unless empty.

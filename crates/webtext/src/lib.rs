@@ -1,7 +1,34 @@
 //! Web documents as Markdown.
 //!
-//! Conversion is pure: it reads the document it is given and nothing else,
-//! so it never touches the network or the disk.
+//! [`convert`] turns an HTML page into Markdown that keeps its code blocks,
+//! tables and links, drops its navigation, scripts and styles, and stays
+//! within a size limit. Conversion is pure: it reads the document it is
+//! given and nothing else, so it never touches the network or the disk.
+//!
+//! # Features
+//!
+//! Both are off by default, and conversion builds without them.
+//!
+//! - `fetch`: [`fetch`] gets one `http` or `https` URL. It refuses private
+//!   addresses, checks every redirect, and bounds the time and the bytes.
+//! - `render`: [`render`] loads one URL in an installed Chrome, Chromium or
+//!   Edge and returns the page its scripts built. Every request the browser
+//!   makes passes the address rules of `fetch`.
+//!
+//! ```no_run
+//! # #[cfg(feature = "fetch")]
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! use webtext::{Input, Limits, Options, Url};
+//!
+//! let url = Url::parse("https://example.com/")?;
+//! let fetched = webtext::fetch(&url, &Limits::default())?;
+//! let document = webtext::convert(&Input::from(&fetched), &Options::default())?;
+//! println!("{}", document.body);
+//! # Ok(())
+//! # }
+//! # #[cfg(not(feature = "fetch"))]
+//! # fn main() {}
+//! ```
 
 mod code;
 mod decode;
@@ -20,14 +47,18 @@ mod table;
 
 use std::fmt;
 
+use html::MAX_DEPTH;
+
 #[cfg(feature = "fetch")]
 pub use fetch::{FetchError, Fetched, Limits, fetch};
+#[cfg(feature = "fetch")]
+pub use policy::Refused;
 #[cfg(feature = "render")]
 pub use render::{RenderError, Rendered, render};
 pub use url::Url;
 
 /// One document to convert, as bytes with what is known about them.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Input<'a> {
     /// The document as it arrived, in whatever character set it uses.
     pub bytes: &'a [u8],
@@ -41,7 +72,7 @@ pub struct Input<'a> {
 }
 
 /// How a document is converted.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Options {
     /// Which part of an HTML page becomes the document.
     pub content: Content,
@@ -61,7 +92,7 @@ impl Default for Options {
 }
 
 /// Which part of an HTML page becomes the document.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Content {
     /// The page's own main content: its `<main>` or `role="main"` element,
     /// else its only `<article>`, else the body without its navigation.
@@ -72,7 +103,7 @@ pub enum Content {
 }
 
 /// A converted document.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Document {
     /// The trimmed text of the page's `<title>`.
     pub title: Option<String>,
@@ -91,7 +122,7 @@ pub struct Document {
 }
 
 /// What a document's body was made from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Representation {
     /// HTML converted to Markdown.
     ConvertedHtml,
@@ -102,7 +133,7 @@ pub enum Representation {
 }
 
 /// Something lost or guessed while converting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Warning {
     /// Some bytes did not decode in the document's character set and were
     /// replaced with U+FFFD.
@@ -110,9 +141,10 @@ pub enum Warning {
     /// The page marks no main content, so the body without its navigation
     /// was taken instead.
     MainNotMarked,
-    /// A table had a cell spanning rows or columns, written once with the
-    /// positions it spans left empty, or a table inside a cell, written as
-    /// its text.
+    /// A table was not written as it is laid out: a cell spanning rows or
+    /// columns is written once, with the positions it spans left empty; a
+    /// table inside a cell is written as its text; and so is a table once
+    /// the page's tables claim more than two million positions between them.
     ComplexTable,
     /// The body was cut to stay within [`Options::max_output_bytes`].
     OutputTruncated,
@@ -153,6 +185,10 @@ pub enum ConvertError {
     // may hold control characters.
     #[error("unsupported media type: {0:?}")]
     UnsupportedMedia(String),
+    /// The page nests deeper than 512 levels, the depth at which browsers
+    /// stop nesting.
+    #[error("the page nests deeper than {MAX_DEPTH} levels")]
+    TooDeep,
     /// The converter failed, which is a fault in the tool.
     #[error("the converter failed: {0}")]
     Converter(#[from] std::io::Error),
@@ -175,8 +211,8 @@ pub enum ConvertError {
 /// # Errors
 ///
 /// Returns [`ConvertError::UnsupportedMedia`] when the media type is not
-/// HTML, Markdown or plain text, and [`ConvertError::Converter`] when the
-/// converter fails.
+/// HTML, Markdown or plain text, [`ConvertError::TooDeep`] when the page
+/// nests too deep, and [`ConvertError::Converter`] when the converter fails.
 pub fn convert(input: &Input<'_>, options: &Options) -> Result<Document, ConvertError> {
     let decoded = decode::decode(input)?;
     let mut warnings = Vec::new();

@@ -3,15 +3,17 @@ resolver = "3"
 members = ["crates/webtext", "crates/webtext-cli"]
 
 [workspace.package]
-version = "0.1.0-rc.1"
+version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+# The oldest toolchain that builds the workspace; CI checks it.
+rust-version = "1.91"
 license = "Apache-2.0"
 repository = "https://github.com/donnyquixotic/rustwebtext"
-publish = false
+readme = "README.md"
+keywords = ["html", "markdown", "web", "fetch", "agent"]
 
 [workspace.dependencies]
-webtext = { path = "crates/webtext" }
+webtext = { path = "crates/webtext", version = "0.1.0" }
 # HTML to Markdown, on html5ever; its handlers and skipped tags are how the
 # library shapes the output.
 htmd = "0.7.0"
@@ -19,17 +21,17 @@ htmd = "0.7.0"
 encoding_rs = "0.8.44"
 # Resolving links and images against the page's base URL.
 url = "2.5.9"
-# HTTP and HTTPS for `fetch`: blocking, rustls with ring and the bundled
+# HTTP and HTTPS for `fetch`: blocking, rustls with aws-lc-rs and the bundled
 # Mozilla roots, gzip and brotli. Its `Resolver` hook is where every address
 # is checked before a connection is made.
-ureq = { version = "3.5.2", default-features = false, features = ["rustls", "gzip", "brotli"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "gzip", "brotli"] }
 # Typed errors in the library.
 thiserror = "2.0.17"
 # Typed command-line parsing.
 clap = { version = "4.6.7", features = ["derive"] }
 # The `--json` object.
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 # Snapshot tests of conversion output.
 insta = "1.49.0"
 

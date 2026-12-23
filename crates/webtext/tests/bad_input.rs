@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fs;
 
-use webtext::{Content, Input, Options};
+use webtext::{Content, ConvertError, Input, Options, Warning};
 
 const MAX_OUTPUT_BYTES: usize = 2048;
 const MUTATIONS_PER_FIXTURE: usize = 20;
@@ -77,5 +77,73 @@ fn mutated_fixtures_convert_within_the_output_limit() -> Result<(), Box<dyn Erro
             }
         }
     }
+    Ok(())
+}
+
+fn convert(html: &str) -> Result<webtext::Document, ConvertError> {
+    let input = Input {
+        bytes: html.as_bytes(),
+        media_type: None,
+        base_url: None,
+    };
+    webtext::convert(&input, &Options::default())
+}
+
+#[test]
+fn nesting_beyond_what_a_browser_keeps_is_an_error_not_a_crash() -> Result<(), Box<dyn Error>> {
+    // The parser adds `html` and `body` above the first `div`, and the text
+    // is a level below the last.
+    let nested = |levels: usize| format!("{}deep", "<div>".repeat(levels));
+    assert_eq!(convert(&nested(509))?.body, "deep");
+    assert!(matches!(convert(&nested(510)), Err(ConvertError::TooDeep)));
+    let far_too_deep = "<b>".repeat(200_000);
+    assert!(matches!(convert(&far_too_deep), Err(ConvertError::TooDeep)));
+    Ok(())
+}
+
+/// Asserts the page converts to text without one pipe table, flagged.
+fn assert_left_as_text(html: &str) -> Result<(), Box<dyn Error>> {
+    let document = convert(html)?;
+    assert!(document.warnings.contains(&Warning::ComplexTable));
+    assert!(!document.body.contains('|'), "{:.80}", document.body);
+    Ok(())
+}
+
+#[test]
+fn tables_too_large_to_lay_out_are_left_as_their_text() -> Result<(), Box<dyn Error>> {
+    let spanning = format!(
+        "<tr>{}</tr>",
+        "<td rowspan=65534 colspan=1000>cell</td>".repeat(30)
+    );
+    assert_left_as_text(&format!("<table>{}</table>", spanning.repeat(300)))?;
+    // One wide row, and thousands of rows to pad to its width.
+    let ragged = format!("<table><tr>{}{}", "<td>".repeat(5000), "<tr>".repeat(5000));
+    assert_left_as_text(&ragged)?;
+    let with_header = format!(
+        "<table><tr>{}{}",
+        "<th>head".repeat(5000),
+        "<tr><td>cell".repeat(5000)
+    );
+    assert_left_as_text(&with_header)
+}
+
+#[test]
+fn the_tables_of_one_page_share_what_may_be_laid_out() -> Result<(), Box<dyn Error>> {
+    let table = format!("<table>{}<td colspan=1000>cell</table>", "<tr>".repeat(100));
+    let page = table.repeat(40);
+    let input = Input {
+        bytes: page.as_bytes(),
+        media_type: None,
+        base_url: None,
+    };
+    let options = Options {
+        max_output_bytes: usize::MAX,
+        ..Options::default()
+    };
+    let document = webtext::convert(&input, &options)?;
+    assert!(document.warnings.contains(&Warning::ComplexTable));
+    // Each table is 100 rows of 1,000 columns, so twenty fit in what a
+    // page may claim.
+    assert_eq!(document.body.matches("| cell |").count(), 20);
     Ok(())
 }

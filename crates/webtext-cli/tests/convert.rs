@@ -136,3 +136,14 @@ fn standard_output_stays_within_max_bytes() -> TestResult {
     assert_eq!(text(output.stdout)?, "");
     Ok(())
 }
+
+#[test]
+fn a_page_nested_too_deep_exits_2() -> TestResult {
+    let output = convert(&[], "<b>".repeat(100_000).as_bytes())?;
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        text(output.stderr)?,
+        "webtext: the page nests deeper than 512 levels\n"
+    );
+    Ok(())
+}
