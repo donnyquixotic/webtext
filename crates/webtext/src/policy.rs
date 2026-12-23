@@ -1,7 +1,46 @@
-//! What a fetch may reach: the addresses refused unless private ones are
-//! allowed.
+//! What a fetch or render may reach: the URLs refused outright, and the
+//! addresses refused unless private ones are allowed.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use url::Url;
+
+/// Why a URL is refused, before any connection is made for it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, thiserror::Error)]
+pub enum Refused {
+    /// The URL's scheme is not `http` or `https`.
+    #[error("{url} is not an http or https URL")]
+    Scheme {
+        /// The URL refused.
+        url: Url,
+    },
+    /// The URL holds a user name or password.
+    #[error("{url} holds a user name or password")]
+    Credentials {
+        /// The URL refused.
+        url: Url,
+    },
+    /// The URL's host resolves to a private address and private addresses
+    /// are not allowed.
+    #[error("{url} resolves to the private address {address}")]
+    PrivateAddress {
+        /// The URL refused.
+        url: Url,
+        /// The first private address its host resolved to.
+        address: IpAddr,
+    },
+}
+
+/// Refuses a URL that is not `http` or `https`, or that holds credentials.
+pub(crate) fn check(url: &Url) -> Result<(), Refused> {
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err(Refused::Scheme { url: url.clone() });
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(Refused::Credentials { url: url.clone() });
+    }
+    Ok(())
+}
 
 /// The well-known NAT64 prefix, `64:ff9b::/96`, which embeds an IPv4
 /// address in its last 32 bits.

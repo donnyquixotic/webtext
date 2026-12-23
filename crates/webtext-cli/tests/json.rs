@@ -188,7 +188,7 @@ fn each_fetch_error_is_an_object_with_its_code_and_status() -> TestResult {
             vec!["fetch", "not a url"],
             2,
             "invalid_input",
-            "not a url is not a URL: relative URL without a base".to_owned(),
+            "invalid value 'not a url' for '<URL>': relative URL without a base".to_owned(),
         ),
         (
             vec!["fetch", "ftp://example.com/"],
