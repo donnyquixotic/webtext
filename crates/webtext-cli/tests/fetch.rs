@@ -139,9 +139,11 @@ fn the_time_limit_exits_6() -> TestResult {
 
 #[test]
 fn a_bad_url_exits_2() -> TestResult {
-    let output = fetch(&["not a url"])?;
+    let output = fetch(&["\u{1b}[31mnot a url"])?;
     assert_eq!(output.status.code(), Some(2));
-    assert!(text(output.stderr)?.starts_with("webtext: "));
+    let stderr = text(output.stderr)?;
+    assert!(stderr.starts_with("error: invalid value"), "{stderr}");
+    assert!(!stderr.contains('\u{1b}'), "{stderr:?}");
     Ok(())
 }
 

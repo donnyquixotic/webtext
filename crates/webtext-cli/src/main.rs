@@ -10,7 +10,7 @@ use std::time::Duration;
 use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use webtext::{
-    ConvertError, Document, FetchError, Input, Limits, Options, RenderError, Url, Warning,
+    ConvertError, Document, FetchError, Input, Limits, Options, Refused, RenderError, Url, Warning,
 };
 
 /// Web documents as Markdown.
@@ -40,7 +40,7 @@ enum Command {
     /// output.
     Fetch {
         /// The URL to fetch.
-        url: String,
+        url: Url,
         #[command(flatten)]
         output: OutputArgs,
         /// The seconds the whole fetch may take.
@@ -56,7 +56,7 @@ enum Command {
     /// output.
     Render {
         /// The URL to render.
-        url: String,
+        url: Url,
         /// The browser to run; without it, the first Chrome, Chromium or Edge
         /// installed.
         #[arg(long, value_name = "PATH")]
@@ -73,7 +73,7 @@ enum Command {
     },
 }
 
-/// What both commands write, and how much of it.
+/// What every command writes, and how much of it.
 #[derive(Args)]
 struct OutputArgs {
     /// Which part of an HTML page to convert.
@@ -199,22 +199,13 @@ impl Code {
 impl Failure {
     const fn code(&self) -> Code {
         match self {
-            Self::Arguments(_)
-            | Self::Input(_)
-            | Self::Fetch(FetchError::InvalidUrl { .. })
-            | Self::Render(RenderError::InvalidUrl { .. }) => Code::InvalidInput,
+            Self::Arguments(_) | Self::Input(_) => Code::InvalidInput,
             Self::Fetch(
-                FetchError::Scheme { .. }
-                | FetchError::Credentials { .. }
-                | FetchError::PrivateAddress { .. }
+                FetchError::Refused(_)
                 | FetchError::Downgrade { .. }
                 | FetchError::TooManyRedirects { .. },
             )
-            | Self::Render(
-                RenderError::Scheme { .. }
-                | RenderError::Credentials { .. }
-                | RenderError::PrivateAddress { .. },
-            ) => Code::PolicyDenied,
+            | Self::Render(RenderError::Refused(_)) => Code::PolicyDenied,
             Self::Fetch(FetchError::Network { .. })
             | Self::Render(RenderError::Lookup { .. } | RenderError::NoDocument { .. }) => {
                 Code::NetworkError
@@ -240,10 +231,8 @@ impl Failure {
                 first.strip_prefix("error: ").unwrap_or(first).to_owned()
             }
             Self::Input(error) => format!("standard input could not be read: {error}"),
-            Self::Fetch(error @ FetchError::PrivateAddress { .. }) => {
-                format!("{error}; --allow-private allows it")
-            }
-            Self::Render(error @ RenderError::PrivateAddress { .. }) => {
+            Self::Fetch(FetchError::Refused(error @ Refused::PrivateAddress { .. }))
+            | Self::Render(RenderError::Refused(error @ Refused::PrivateAddress { .. })) => {
                 format!("{error}; --allow-private allows it")
             }
             Self::Fetch(error) => error.to_string(),
@@ -374,7 +363,7 @@ fn convert(base_url: Option<&Url>, media_type: Option<&str>, options: Options) -
     }
 }
 
-fn fetch(url: &str, limits: &Limits, options: Options) -> Report {
+fn fetch(url: &Url, limits: &Limits, options: Options) -> Report {
     let fetched = match webtext::fetch(url, limits) {
         Ok(fetched) => fetched,
         Err(error) => {
@@ -398,7 +387,7 @@ fn fetch(url: &str, limits: &Limits, options: Options) -> Report {
         acquisition: Some(Acquisition::Static),
         source: Source {
             media_type: fetched.content_type.as_deref().map(essence),
-            requested_url: Some(fetched.requested_url),
+            requested_url: Some(url.clone()),
             final_url: Some(fetched.final_url),
             http_status: Some(fetched.status),
         },
@@ -406,7 +395,7 @@ fn fetch(url: &str, limits: &Limits, options: Options) -> Report {
     }
 }
 
-fn render(url: &str, browser: Option<&Path>, limits: &Limits, options: Options) -> Report {
+fn render(url: &Url, browser: Option<&Path>, limits: &Limits, options: Options) -> Report {
     let (source, result) = match webtext::render(url, browser, limits) {
         Ok(rendered) => {
             let result =

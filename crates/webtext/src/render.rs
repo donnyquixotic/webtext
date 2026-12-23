@@ -5,7 +5,6 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -17,6 +16,7 @@ use std::{env, process};
 use url::Url;
 
 use crate::fetch::{first_private, lookup};
+use crate::policy::{self, Refused};
 use crate::proxy::{Proxy, Reach};
 use crate::{Input, Limits};
 
@@ -26,7 +26,7 @@ const POLL: Duration = Duration::from_millis(50);
 const SETTLE: Duration = Duration::from_secs(5);
 
 /// A page's DOM after its scripts ran, ready to convert.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Rendered {
     /// The DOM as HTML, in UTF-8.
     pub dom: Vec<u8>,
@@ -47,36 +47,9 @@ impl<'a> From<&'a Rendered> for Input<'a> {
 /// Why a page was not rendered.
 #[derive(Debug, thiserror::Error)]
 pub enum RenderError {
-    /// The URL does not parse.
-    #[error("{url:?} is not a URL: {source}")]
-    InvalidUrl {
-        /// The text given as a URL.
-        url: String,
-        /// Why it does not parse.
-        #[source]
-        source: url::ParseError,
-    },
-    /// The URL's scheme is not `http` or `https`.
-    #[error("{url} is not an http or https URL")]
-    Scheme {
-        /// The URL refused.
-        url: Url,
-    },
-    /// The URL holds a user name or password.
-    #[error("{url} holds a user name or password")]
-    Credentials {
-        /// The URL refused.
-        url: Url,
-    },
-    /// The URL's host resolves to a private address and private addresses
-    /// are not allowed.
-    #[error("{url} resolves to the private address {address}")]
-    PrivateAddress {
-        /// The URL refused.
-        url: Url,
-        /// The first private address its host resolved to.
-        address: IpAddr,
-    },
+    /// The URL is refused.
+    #[error(transparent)]
+    Refused(#[from] Refused),
     /// The URL's host could not be looked up before the browser started.
     #[error("looking up the host of {url} failed: {source}")]
     Lookup {
@@ -128,7 +101,7 @@ pub enum RenderError {
 ///
 /// Returns [`RenderError`] when the URL is refused, no browser runs, the
 /// page yields no document or the time limit passes.
-pub fn render(url: &str, browser: Option<&Path>, limits: &Limits) -> Result<Rendered, RenderError> {
+pub fn render(url: &Url, browser: Option<&Path>, limits: &Limits) -> Result<Rendered, RenderError> {
     let reach = if limits.allow_private {
         Reach::Any
     } else {
@@ -138,17 +111,14 @@ pub fn render(url: &str, browser: Option<&Path>, limits: &Limits) -> Result<Rend
 }
 
 fn render_within(
-    url: &str,
+    url: &Url,
     browser: Option<&Path>,
     limits: &Limits,
     reach: Reach,
 ) -> Result<Rendered, RenderError> {
     let deadline = Instant::now() + limits.timeout;
-    let url = Url::parse(url).map_err(|source| RenderError::InvalidUrl {
-        url: url.to_owned(),
-        source,
-    })?;
-    check(&url, limits.allow_private, deadline)?;
+    check(url, limits.allow_private, deadline)?;
+    let url = url.clone();
     let candidates = browser.map_or_else(candidates, |browser| vec![browser.to_owned()]);
     for candidate in &candidates {
         let failed = |source| RenderError::Browser {
@@ -183,12 +153,7 @@ fn render_within(
 
 /// The address rules of `fetch`, applied to the page's own URL.
 fn check(url: &Url, allow_private: bool, deadline: Instant) -> Result<(), RenderError> {
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(RenderError::Scheme { url: url.clone() });
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(RenderError::Credentials { url: url.clone() });
-    }
+    policy::check(url)?;
     let host_and_port = format!(
         "{}:{}",
         url.host_str().unwrap_or_default(),
@@ -206,10 +171,11 @@ fn check(url: &Url, allow_private: bool, deadline: Instant) -> Result<(), Render
         },
     })?;
     match first_private(&addresses) {
-        Some(address) if !allow_private => Err(RenderError::PrivateAddress {
+        Some(address) if !allow_private => Err(Refused::PrivateAddress {
             url: url.clone(),
             address,
-        }),
+        }
+        .into()),
         _ => Ok(()),
     }
 }
@@ -409,7 +375,8 @@ mod tests {
             timeout,
             allow_private: true,
         };
-        render_within(&format!("http://{page}/"), None, &limits, Reach::Only(page))
+        let url = Url::parse(&format!("http://{page}/")).expect("an address makes a URL");
+        render_within(&url, None, &limits, Reach::Only(page))
     }
 
     /// Whether this machine has no browser, said on standard error.
@@ -451,13 +418,6 @@ mod tests {
             .count();
         assert_eq!(processes, 0, "a browser process was left");
         Ok(())
-    }
-
-    #[test]
-    fn an_invalid_url_is_quoted_in_the_error() {
-        let error = render("\u{1b}[31mred", None, &Limits::default()).unwrap_err();
-        assert!(matches!(error, RenderError::InvalidUrl { .. }));
-        assert!(!error.to_string().chars().any(char::is_control));
     }
 
     #[test]

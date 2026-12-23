@@ -16,7 +16,7 @@ use ureq::{Agent, http::Uri};
 use url::Url;
 
 use crate::Input;
-use crate::policy::is_private;
+use crate::policy::{Refused, check, is_private};
 
 /// What the request accepts. Markdown is left out: a site with a Markdown
 /// version sends it whenever Markdown is acceptable at all, whatever its
@@ -32,7 +32,7 @@ const MAX_CONNECT_ADDRESSES: usize = 16;
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The limits of one fetch or render.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Limits {
     /// The time the whole fetch may take, redirects and body included, or
     /// the whole render, the browser included.
@@ -53,14 +53,12 @@ impl Default for Limits {
 }
 
 /// A response with a success status, ready to convert.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Fetched {
     /// The body, decompressed, and cut at 8 MiB.
     pub bytes: Vec<u8>,
     /// The response's `Content-Type`.
     pub content_type: Option<String>,
-    /// The URL asked for.
-    pub requested_url: Url,
     /// The URL the body came from, after redirects.
     pub final_url: Url,
     /// The response's status.
@@ -84,36 +82,9 @@ impl<'a> From<&'a Fetched> for Input<'a> {
 /// asked for, or the redirect that failed.
 #[derive(Debug, thiserror::Error)]
 pub enum FetchError {
-    /// The URL does not parse.
-    #[error("{url} is not a URL: {source}")]
-    InvalidUrl {
-        /// The text given as a URL.
-        url: String,
-        /// Why it does not parse.
-        #[source]
-        source: url::ParseError,
-    },
-    /// The URL's scheme is not `http` or `https`.
-    #[error("{url} is not an http or https URL")]
-    Scheme {
-        /// The URL refused.
-        url: Url,
-    },
-    /// The URL holds a user name or password.
-    #[error("{url} holds a user name or password")]
-    Credentials {
-        /// The URL refused.
-        url: Url,
-    },
-    /// The URL's host resolves to a private address and private addresses
-    /// are not allowed.
-    #[error("{url} resolves to the private address {address}")]
-    PrivateAddress {
-        /// The URL refused.
-        url: Url,
-        /// The first private address its host resolved to.
-        address: IpAddr,
-    },
+    /// The URL, or one it redirects to, is refused.
+    #[error(transparent)]
+    Refused(#[from] Refused),
     /// An `https` URL redirected to an `http` one.
     #[error("a redirect from https to {url} is refused")]
     Downgrade {
@@ -158,14 +129,10 @@ pub enum FetchError {
 ///
 /// Returns [`FetchError`] when the URL or a redirect is refused, the
 /// response is not a success, the time limit passes or the exchange fails.
-pub fn fetch(url: &str, limits: &Limits) -> Result<Fetched, FetchError> {
-    let requested_url = Url::parse(url).map_err(|source| FetchError::InvalidUrl {
-        url: url.to_owned(),
-        source,
-    })?;
+pub fn fetch(url: &Url, limits: &Limits) -> Result<Fetched, FetchError> {
     let agent = agent(limits.allow_private);
     let deadline = Instant::now() + limits.timeout;
-    let mut current = requested_url.clone();
+    let mut current = url.clone();
     for _ in 0..=MAX_REDIRECTS {
         check(&current)?;
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -207,13 +174,12 @@ pub fn fetch(url: &str, limits: &Limits) -> Result<Fetched, FetchError> {
         return Ok(Fetched {
             bytes,
             content_type,
-            requested_url,
             final_url: current,
             status: status.as_u16(),
             body_cut,
         });
     }
-    Err(FetchError::TooManyRedirects { url: requested_url })
+    Err(FetchError::TooManyRedirects { url: url.clone() })
 }
 
 /// The decompressed body up to 8 MiB, and whether there was more.
@@ -237,18 +203,7 @@ fn refuse_downgrade(from: &Url, to: &Url) -> Result<(), FetchError> {
     Ok(())
 }
 
-/// Refuses a URL that is not `http` or `https`, or that holds credentials.
-fn check(url: &Url) -> Result<(), FetchError> {
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(FetchError::Scheme { url: url.clone() });
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(FetchError::Credentials { url: url.clone() });
-    }
-    Ok(())
-}
-
-/// An agent that sends only the contract's headers, through no proxy,
+/// An agent that sends only the documented headers, through no proxy,
 /// follows no redirect itself and connects only to checked addresses.
 fn agent(allow_private: bool) -> Agent {
     let config = Config::builder()
@@ -271,10 +226,11 @@ fn failure(url: &Url, error: ureq::Error) -> FetchError {
     match error {
         ureq::Error::Timeout(_) => FetchError::Timeout { url },
         ureq::Error::Other(other) => match other.downcast::<RefusedAddress>() {
-            Ok(refused) => FetchError::PrivateAddress {
+            Ok(refused) => Refused::PrivateAddress {
                 url,
                 address: refused.0,
-            },
+            }
+            .into(),
             Err(other) => FetchError::Network {
                 url,
                 source: Box::new(ureq::Error::Other(other)),

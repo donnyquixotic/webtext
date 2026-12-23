@@ -22,12 +22,14 @@ use std::fmt;
 
 #[cfg(feature = "fetch")]
 pub use fetch::{FetchError, Fetched, Limits, fetch};
+#[cfg(feature = "fetch")]
+pub use policy::Refused;
 #[cfg(feature = "render")]
 pub use render::{RenderError, Rendered, render};
 pub use url::Url;
 
 /// One document to convert, as bytes with what is known about them.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Input<'a> {
     /// The document as it arrived, in whatever character set it uses.
     pub bytes: &'a [u8],
@@ -41,7 +43,7 @@ pub struct Input<'a> {
 }
 
 /// How a document is converted.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Options {
     /// Which part of an HTML page becomes the document.
     pub content: Content,
@@ -61,7 +63,7 @@ impl Default for Options {
 }
 
 /// Which part of an HTML page becomes the document.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Content {
     /// The page's own main content: its `<main>` or `role="main"` element,
     /// else its only `<article>`, else the body without its navigation.
@@ -72,7 +74,7 @@ pub enum Content {
 }
 
 /// A converted document.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Document {
     /// The trimmed text of the page's `<title>`.
     pub title: Option<String>,
@@ -91,7 +93,7 @@ pub struct Document {
 }
 
 /// What a document's body was made from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Representation {
     /// HTML converted to Markdown.
     ConvertedHtml,
@@ -102,7 +104,7 @@ pub enum Representation {
 }
 
 /// Something lost or guessed while converting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Warning {
     /// Some bytes did not decode in the document's character set and were
     /// replaced with U+FFFD.

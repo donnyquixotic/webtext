@@ -82,7 +82,7 @@ fn fetch(corpus: &[Page]) -> Result<()> {
     );
     for page in corpus {
         let path = Path::new(PAGES).join(&page.id);
-        match webtext::fetch(&page.url, &limits) {
+        match webtext::fetch(&webtext::Url::parse(&page.url)?, &limits) {
             Ok(fetched) => {
                 fs::write(path.with_extension("webtext"), &fetched.bytes)?;
                 let meta = Fetched {

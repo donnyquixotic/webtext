@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use webtext::{FetchError, Fetched, Input, Limits, Options, Representation};
+use webtext::{FetchError, Fetched, Input, Limits, Options, Refused, Representation, Url};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -22,7 +22,7 @@ const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 /// A server on the loopback address that answers each request with
 /// `handler`, given the request's path, and keeps every request's head.
 struct Server {
-    base: String,
+    base: Url,
     heads: Arc<Mutex<Vec<String>>>,
 }
 
@@ -31,7 +31,8 @@ impl Server {
         handler: impl Fn(&str, &mut TcpStream) -> io::Result<()> + Send + 'static,
     ) -> io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
-        let base = format!("http://{}", listener.local_addr()?);
+        let base =
+            Url::parse(&format!("http://{}", listener.local_addr()?)).map_err(io::Error::other)?;
         let heads = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&heads);
         thread::spawn(move || {
@@ -49,8 +50,10 @@ impl Server {
         Ok(Self { base, heads })
     }
 
-    fn url(&self, path: &str) -> String {
-        format!("{}{path}", self.base)
+    fn url(&self, path: &str) -> Url {
+        let mut url = self.base.clone();
+        url.set_path(path);
+        url
     }
 
     fn heads(&self) -> Vec<String> {
@@ -110,7 +113,7 @@ fn a_page_is_fetched_with_the_documented_request() -> TestResult {
         Some("text/html; charset=utf-8")
     );
     assert_eq!(fetched.status, 200);
-    assert_eq!(fetched.final_url.as_str(), server.url("/page"));
+    assert_eq!(fetched.final_url, server.url("/page"));
     assert!(!fetched.body_cut);
 
     let heads = server.heads();
@@ -142,8 +145,7 @@ fn up_to_five_redirects_are_followed_and_the_final_url_reported() -> TestResult 
     })?;
     let fetched = webtext::fetch(&server.url("/hop/0"), &private_allowed())?;
     assert_eq!(fetched.bytes, b"arrived");
-    assert_eq!(fetched.requested_url.as_str(), server.url("/hop/0"));
-    assert_eq!(fetched.final_url.as_str(), server.url("/hop/5"));
+    assert_eq!(fetched.final_url, server.url("/hop/5"));
     assert_eq!(server.heads().len(), 6);
 
     let error = webtext::fetch(&server.url("/loop"), &private_allowed()).unwrap_err();
@@ -169,7 +171,7 @@ fn a_redirect_beyond_ascii_is_followed_percent_encoded() -> TestResult {
         }
     })?;
     let fetched = webtext::fetch(&server.url("/start"), &private_allowed())?;
-    assert_eq!(fetched.final_url.as_str(), server.url("/r%C3%A9sum%C3%A9"));
+    assert_eq!(fetched.final_url, server.url("/r%C3%A9sum%C3%A9"));
     assert_eq!(fetched.bytes, b"arrived");
     Ok(())
 }
@@ -327,10 +329,10 @@ fn a_content_type_with_bytes_beyond_ascii_is_kept() -> TestResult {
 fn a_private_address_is_refused_before_any_connection() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
-    let url = format!("http://{}/", listener.local_addr()?);
+    let url = Url::parse(&format!("http://{}/", listener.local_addr()?))?;
     let error = webtext::fetch(&url, &Limits::default()).unwrap_err();
     assert!(
-        matches!(&error, FetchError::PrivateAddress { address, .. } if address.is_loopback()),
+        matches!(&error, FetchError::Refused(Refused::PrivateAddress { address, .. }) if address.is_loopback()),
         "{error}"
     );
     let no_connection = listener.accept().map_err(|error| error.kind());
@@ -339,18 +341,21 @@ fn a_private_address_is_refused_before_any_connection() -> TestResult {
 }
 
 #[test]
-fn other_schemes_credentials_and_non_urls_are_refused() {
-    let scheme = webtext::fetch("ftp://example.com/file", &Limits::default()).unwrap_err();
-    assert!(matches!(scheme, FetchError::Scheme { .. }), "{scheme}");
-    let credentials =
-        webtext::fetch("http://user:secret@127.0.0.1:9/", &private_allowed()).unwrap_err();
+fn other_schemes_and_credentials_are_refused() -> TestResult {
+    let ftp = Url::parse("ftp://example.com/file")?;
+    let scheme = webtext::fetch(&ftp, &Limits::default()).unwrap_err();
     assert!(
-        matches!(credentials, FetchError::Credentials { .. }),
+        matches!(scheme, FetchError::Refused(Refused::Scheme { .. })),
+        "{scheme}"
+    );
+    let with_password = Url::parse("http://user:secret@127.0.0.1:9/")?;
+    let credentials = webtext::fetch(&with_password, &private_allowed()).unwrap_err();
+    assert!(
+        matches!(
+            credentials,
+            FetchError::Refused(Refused::Credentials { .. })
+        ),
         "{credentials}"
     );
-    let invalid = webtext::fetch("not a url", &Limits::default()).unwrap_err();
-    assert!(
-        matches!(invalid, FetchError::InvalidUrl { .. }),
-        "{invalid}"
-    );
+    Ok(())
 }
