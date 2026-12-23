@@ -10,11 +10,16 @@ use crate::html::{children, is};
 
 /// The widest `colspan` a browser honours.
 const MAX_COLSPAN: usize = 1000;
+/// The most grid positions a table may take to lay out. Spans multiply: a
+/// few thousand cells can claim billions of positions.
+const MAX_POSITIONS: usize = 1 << 20;
 
-/// Writes a table as a pipe table, except a table in a cell or a laid-out
-/// table, which are the converter's, written as their content.
+/// Writes a table as a pipe table, except a table in a cell, a laid-out
+/// table or one too large to lay out, which are the converter's, written as
+/// their content.
 pub(crate) struct Tables {
-    /// Set when a written table had a spanning cell or a table in a cell.
+    /// Set when a table had a spanning cell or a table in a cell, or was too
+    /// large to lay out.
     pub(crate) complex: Arc<AtomicBool>,
 }
 
@@ -39,8 +44,12 @@ impl ElementHandler for Tables {
             return handlers.fallback(element);
         }
         let mut grid = Vec::new();
+        let mut positions = MAX_POSITIONS;
         for rows in &groups {
-            let (group, complex) = group_grid(handlers, rows);
+            let Some((group, complex)) = group_grid(handlers, rows, &mut positions) else {
+                self.complex.store(true, Ordering::Relaxed);
+                return handlers.fallback(element);
+            };
             grid.extend(group);
             if complex {
                 self.complex.store(true, Ordering::Relaxed);
@@ -88,8 +97,13 @@ fn row_groups<'a>(table: &Node<'a>) -> Vec<Vec<Node<'a>>> {
 
 /// Each row's cells in their columns: a spanning cell is written in its
 /// first position and leaves the others empty. Also says whether any cell
-/// spans or holds a table.
-fn group_grid(handlers: &dyn Handlers, rows: &[Node<'_>]) -> (Vec<Vec<String>>, bool) {
+/// spans or holds a table. `None` once the cells claim more than the
+/// `positions` left.
+fn group_grid(
+    handlers: &dyn Handlers,
+    rows: &[Node<'_>],
+    positions: &mut usize,
+) -> Option<(Vec<Vec<String>>, bool)> {
     let mut grid: Vec<Vec<Option<String>>> = vec![Vec::new(); rows.len()];
     let mut complex = false;
     for (index, row) in rows.iter().enumerate() {
@@ -111,10 +125,15 @@ fn group_grid(handlers: &dyn Handlers, rows: &[Node<'_>]) -> (Vec<Vec<String>>, 
                 .map_or(1, |colspan| colspan.min(MAX_COLSPAN));
             complex |= rowspan > 1 || colspan > 1 || cell.find(|node| is(node, "table")).is_some();
             for (offset, spanned) in grid[index..index + rowspan].iter_mut().enumerate() {
-                if spanned.len() < column + colspan {
-                    spanned.resize(column + colspan, None);
+                let end = column + colspan;
+                // What the cell covers in this row, and what the row grows by
+                // to reach it.
+                let claimed = colspan + end.saturating_sub(spanned.len());
+                *positions = positions.checked_sub(claimed)?;
+                if spanned.len() < end {
+                    spanned.resize(end, None);
                 }
-                spanned[column..column + colspan].fill(Some(String::new()));
+                spanned[column..end].fill(Some(String::new()));
                 if offset == 0 {
                     spanned[column] = Some(cell_text(handlers, &cell));
                 }
@@ -126,7 +145,7 @@ fn group_grid(handlers: &dyn Handlers, rows: &[Node<'_>]) -> (Vec<Vec<String>>, 
         .into_iter()
         .map(|row| row.into_iter().map(Option::unwrap_or_default).collect())
         .collect();
-    (grid, complex)
+    Some((grid, complex))
 }
 
 fn span(cell: &Node<'_>, attribute: &str) -> Option<usize> {

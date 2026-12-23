@@ -20,6 +20,8 @@ mod table;
 
 use std::fmt;
 
+use html::MAX_DEPTH;
+
 #[cfg(feature = "fetch")]
 pub use fetch::{FetchError, Fetched, Limits, fetch};
 #[cfg(feature = "fetch")]
@@ -114,7 +116,7 @@ pub enum Warning {
     MainNotMarked,
     /// A table had a cell spanning rows or columns, written once with the
     /// positions it spans left empty, or a table inside a cell, written as
-    /// its text.
+    /// its text, or spans too large to lay out, and was written as its text.
     ComplexTable,
     /// The body was cut to stay within [`Options::max_output_bytes`].
     OutputTruncated,
@@ -155,6 +157,10 @@ pub enum ConvertError {
     // may hold control characters.
     #[error("unsupported media type: {0:?}")]
     UnsupportedMedia(String),
+    /// The page nests elements deeper than 512 levels, the depth at which
+    /// browsers stop nesting.
+    #[error("the page nests elements deeper than {MAX_DEPTH} levels")]
+    TooDeep,
     /// The converter failed, which is a fault in the tool.
     #[error("the converter failed: {0}")]
     Converter(#[from] std::io::Error),
@@ -177,8 +183,9 @@ pub enum ConvertError {
 /// # Errors
 ///
 /// Returns [`ConvertError::UnsupportedMedia`] when the media type is not
-/// HTML, Markdown or plain text, and [`ConvertError::Converter`] when the
-/// converter fails.
+/// HTML, Markdown or plain text, [`ConvertError::TooDeep`] when the page
+/// nests elements deeper than 512 levels, and [`ConvertError::Converter`]
+/// when the converter fails.
 pub fn convert(input: &Input<'_>, options: &Options) -> Result<Document, ConvertError> {
     let decoded = decode::decode(input)?;
     let mut warnings = Vec::new();
