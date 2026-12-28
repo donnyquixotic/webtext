@@ -16,7 +16,7 @@ keywords = ["html", "markdown", "web", "fetch", "agent"]
 webtext = { path = "crates/webtext", version = "0.1.0" }
 # HTML to Markdown, on html5ever; its handlers and skipped tags are how the
 # library shapes the output.
-htmd = "0.7.0"
+htmd = "0.8.1"
 # Character sets: the WHATWG encoding tables a browser decodes a page with.
 encoding_rs = "0.8.44"
 # Resolving links and images against the page's base URL.
